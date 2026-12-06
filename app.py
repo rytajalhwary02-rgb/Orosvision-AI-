@@ -203,7 +203,7 @@ def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int, aren
             border-radius: 8px;
             font-size: 12px;
             border: 1px solid #334155;
-        ">📏 البُعد الموصى به عن الشاشة: <b>{target_dist_cm} سم</b> تقريباً</div>
+        ">📱 قرّب الشاشة/الفون لمسافة قريبة نحو <b>{target_dist_cm} سم</b> تقريباً</div>
         <div style="
             position: absolute;
             left: 50%;
@@ -232,7 +232,7 @@ def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int, aren
             right: 14px;
             color: #cbd5e1;
             font-size: 12px;
-        ">ثبّت نظرك على علامة (+) في المنتصف على بُعد نحو {target_dist_cm} سم دون تحريك العين نحو النقطة</div>
+        ">قرّب الشاشة نحو {target_dist_cm} سم وثبّت نظرك على (+) في المنتصف دون تحريك العين نحو النقطة</div>
     </div>
     """
     st.markdown(arena_html, unsafe_allow_html=True)
@@ -440,8 +440,8 @@ elif st.session_state.page == "visual_field":
     st.markdown(f"**الملف النشط:** {p_name}")
 
     st.info(
-        "📏 **إرشاد المسافة والوضعية:** اجلس/ي أمام الشاشة (سواء تاب أو هاتف أو لابتوب) على بُعد مريح ومناسب نحو **35–45 سم** تقريباً، "
-        "مع تثبيت مستوى الشاشة بموازاة العين وإضاءة غرفة هادية، وركّز/ي نظرك على علامة **`+`** في المنتصف طوال المحطات."
+        "📱 **إرشاد القُرب والوضعية:** قرّب/ي الفون أو التاب من عينك لمسافة قريبة ومريحة نحو **15 سم** تقريباً (أو **20 سم** في الفحص المركزي) "
+        "بحيث لا تسبب زغللة أو إجهاداً للعين، مع تثبيت النظر على علامة **`+`** في المنتصف طوال المحطات."
     )
 
     cfg1, cfg2, cfg3, cfg4 = st.columns(4)
@@ -454,7 +454,7 @@ elif st.session_state.page == "visual_field":
     with cfg4:
         tested_eye = st.selectbox("العين المفحوصة", ["العين اليمنى (OD)", "العين اليسرى (OS)", "كلتا العينين"])
 
-    target_dist_cm = 40 if vf_mode == "محيطي (Peripheral)" else 45
+    target_dist_cm = 15 if vf_mode == "محيطي (Peripheral)" else 20
 
     if st.button("▶️ بدء / إعادة ضبط الاختبار التفاعلي", use_container_width=True):
         init_vf_state(vf_mode)
@@ -472,7 +472,7 @@ elif st.session_state.page == "visual_field":
         st.progress(len(results) / max(total_steps, 1))
         st.markdown(
             f"**المحطة {current_step} من {total_steps}** — "
-            f"على بُعد نحو **{target_dist_cm} سم**، حدّد هل لاحظت النقطة دون تحريك نظرك عن (`+`)"
+            f"قرّب الشاشة نحو **{target_dist_cm} سم**، وحدّد هل لاحظت النقطة دون تحريك نظرك عن (`+`)"
         )
 
         render_vf_arena(current_label, current_pos, dot_px, arena_h_px, target_dist_cm)
