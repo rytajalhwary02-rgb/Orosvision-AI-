@@ -1,5 +1,7 @@
+import random
 import time
 import cv2
+import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 import streamlit as st
@@ -145,6 +147,106 @@ def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD):
 
 
 # -------------------------------------------------------------
+# وحدة الفحص التفاعلي لمجال الرؤية (Visual Field Screening)
+# -------------------------------------------------------------
+VF_DIRECTIONS = [
+    ("شرق (يمين)", 0, (0.90, 0.50)),
+    ("شمال شرق", 45, (0.80, 0.20)),
+    ("شمال (أعلى)", 90, (0.50, 0.10)),
+    ("شمال غرب", 135, (0.20, 0.20)),
+    ("غرب (يسار)", 180, (0.10, 0.50)),
+    ("جنوب غرب", 225, (0.20, 0.80)),
+    ("جنوب (أسفل)", 270, (0.50, 0.90)),
+    ("جنوب شرق", 315, (0.80, 0.80)),
+]
+
+
+def init_vf_state(mode: str = "محيطي (Peripheral)"):
+    dirs = VF_DIRECTIONS.copy()
+    if mode == "مركزي (Central)":
+        dirs = [
+            ("شرق قريب", 0, (0.68, 0.50)),
+            ("شمال قريب", 90, (0.50, 0.30)),
+            ("غرب قريب", 180, (0.32, 0.50)),
+            ("جنوب قريب", 270, (0.50, 0.70)),
+            ("شمال شرق قريب", 45, (0.63, 0.35)),
+            ("شمال غرب قريب", 135, (0.37, 0.35)),
+        ]
+    random.shuffle(dirs)
+    st.session_state["vf_queue"] = dirs
+    st.session_state["vf_results"] = []
+    st.session_state["vf_active"] = True
+    st.session_state["vf_stim_start"] = time.time()
+
+
+def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int):
+    x_pct = pos[0] * 100.0
+    y_pct = pos[1] * 100.0
+    arena_html = f"""
+    <div style="
+        position: relative;
+        width: 100%;
+        height: 330px;
+        background: radial-gradient(circle at center, #162436 0%, #0b121c 100%);
+        border: 2px solid #2b4563;
+        border-radius: 14px;
+        overflow: hidden;
+        margin: 10px 0 14px 0;
+    ">
+        <div style="
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            color: #ffffff;
+            font-size: 28px;
+            font-weight: bold;
+            user-select: none;
+            text-shadow: 0 0 8px rgba(255,255,255,0.45);
+        ">+</div>
+        <div style="
+            position: absolute;
+            left: {x_pct:.1f}%;
+            top: {y_pct:.1f}%;
+            transform: translate(-50%, -50%);
+            width: {dot_px}px;
+            height: {dot_px}px;
+            background-color: #38bdf8;
+            border-radius: 50%;
+            box-shadow: 0 0 14px #38bdf8;
+        " title="{stim_label}"></div>
+        <div style="
+            position: absolute;
+            bottom: 10px;
+            right: 14px;
+            color: #94a3b8;
+            font-size: 12px;
+        ">ثبّت نظرك على علامة (+) في المنتصف دون تحريك العين نحو النقطة</div>
+    </div>
+    """
+    st.markdown(arena_html, unsafe_allow_html=True)
+
+
+def build_vf_polar_chart(results: list[dict]):
+    labels = [r["label"] for r in results]
+    angles_deg = [r["angle"] for r in results]
+    angles_rad = [np.deg2rad(a) for a in angles_deg]
+    radii = [1.0 if r["seen"] else 0.35 for r in results]
+    colors = ["#22c55e" if r["seen"] else "#ef4444" for r in results]
+
+    fig = plt.figure(figsize=(5.5, 5.5))
+    ax = fig.add_subplot(111, polar=True)
+    ax.scatter(angles_rad, radii, c=colors, s=180, edgecolors="white", linewidth=1.2, zorder=3)
+    ax.set_ylim(0, 1.25)
+    ax.set_yticks([0.35, 1.0])
+    ax.set_yticklabels(["غير مرئي", "مرئي"], fontsize=8)
+    ax.set_thetagrids(angles_deg, labels, fontsize=8)
+    ax.set_title("خريطة استجابة مجال الرؤية (Visual Field Map)", pad=16, fontsize=11)
+    fig.tight_layout()
+    return fig
+
+
+# -------------------------------------------------------------
 # التنقل والواجهة
 # -------------------------------------------------------------
 if "page" not in st.session_state:
@@ -165,7 +267,7 @@ if st.session_state.page == "splash":
     st.stop()
 
 st.title("🕯️ OrosVision AI: Clinical Intelligence Platform")
-nav1, nav2, nav3, nav4 = st.columns(4)
+nav1, nav2, nav3, nav4, nav5 = st.columns(5)
 with nav1:
     if st.button("١ـ بيانَات المريض 📝", use_container_width=True):
         st.session_state.page = "intake"
@@ -178,6 +280,9 @@ with nav3:
 with nav4:
     if st.button("٤ـ التوعِية الطبية 🔅", use_container_width=True):
         st.session_state.page = "awareness"
+with nav5:
+    if st.button("٥ـ مجال الرؤية 👁️‍🗨️", use_container_width=True):
+        st.session_state.page = "visual_field"
 
 st.markdown("---")
 
@@ -313,10 +418,127 @@ elif st.session_state.page == "temporal":
         if new_file:
             st.image(apply_clahe_rgb(Image.open(new_file)), caption="الفحص الأحدث (بعد CLAHE)", use_container_width=True)
 
+elif st.session_state.page == "visual_field":
+    st.header("👁️‍🗨️ تحديد وفحص مجال الرؤية التفاعلي (Visual Field)")
+    st.caption(
+        "اختبار مبدئي استرشادي لتقييم الاستجابة البصرية في الاتجاهات المختلفة أثناء تثبيت النظر على المركز. "
+        "لا يُعد بديلاً عن جهاز فحص مجال الرؤية الطبي (Perimeter)."
+    )
+
+    p_name = st.session_state.get("patient_name", "غير محدد")
+    st.markdown(f"**الملف النشط:** {p_name}")
+
+    cfg1, cfg2, cfg3 = st.columns(3)
+    with cfg1:
+        vf_mode = st.selectbox("نطاق الفحص", ["محيطي (Peripheral)", "مركزي (Central)"])
+    with cfg2:
+        dot_px = st.slider("حجم النقطة الضوئية (px)", min_value=10, max_value=28, value=16, step=2)
+    with cfg3:
+        tested_eye = st.selectbox("العين المفحوصة", ["العين اليمنى (OD)", "العين اليسرى (OS)", "كلتا العينين"])
+
+    if st.button("▶️ بدء / إعادة ضبط الاختبار التفاعلي", use_container_width=True):
+        init_vf_state(vf_mode)
+        st.rerun()
+
+    queue = st.session_state.get("vf_queue", [])
+    results = st.session_state.get("vf_results", [])
+    vf_active = st.session_state.get("vf_active", False)
+
+    if vf_active and len(queue) > 0:
+        current_label, current_angle, current_pos = queue[0]
+        total_steps = len(queue) + len(results)
+        current_step = len(results) + 1
+
+        st.progress(len(results) / max(total_steps, 1))
+        st.markdown(f"**المحطة {current_step} من {total_steps}** — حدّد هل لاحظت النقطة دون تحريك نظرك عن (`+`)")
+
+        render_vf_arena(current_label, current_pos, dot_px)
+
+        b1, b2 = st.columns(2)
+        with b1:
+            if st.button("👁️ رأيت النقطة", use_container_width=True):
+                rt = time.time() - st.session_state.get("vf_stim_start", time.time())
+                results.append({
+                    "label": current_label,
+                    "angle": current_angle,
+                    "seen": True,
+                    "rt_sec": round(rt, 2),
+                })
+                st.session_state["vf_results"] = results
+                st.session_state["vf_queue"] = queue[1:]
+                st.session_state["vf_stim_start"] = time.time()
+                st.rerun()
+        with b2:
+            if st.button("🙈 لم أرها / غير واضحة", use_container_width=True):
+                rt = time.time() - st.session_state.get("vf_stim_start", time.time())
+                results.append({
+                    "label": current_label,
+                    "angle": current_angle,
+                    "seen": False,
+                    "rt_sec": round(rt, 2),
+                })
+                st.session_state["vf_results"] = results
+                st.session_state["vf_queue"] = queue[1:]
+                st.session_state["vf_stim_start"] = time.time()
+                st.rerun()
+
+    elif len(results) > 0:
+        st.session_state["vf_active"] = False
+        seen_count = sum(1 for r in results if r["seen"])
+        detection_pct = (seen_count / len(results)) * 100.0
+        seen_rts = [r["rt_sec"] for r in results if r["seen"]]
+        avg_rt = (sum(seen_rts) / len(seen_rts)) if seen_rts else 0.0
+        missed_dirs = [r["label"] for r in results if not r["seen"]]
+
+        st.session_state["vf_summary"] = {
+            "eye": tested_eye,
+            "mode": vf_mode,
+            "detection_pct": detection_pct,
+            "avg_rt": avg_rt,
+            "missed_dirs": missed_dirs,
+        }
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("نسبة رصد النقاط", f"{detection_pct:.1f}%")
+        m2.metric("متوسط زمن الاستجابة", f"{avg_rt:.2f} ثانية")
+        m3.metric("اتجاهات لم تُرصد", f"{len(missed_dirs)} / {len(results)}")
+
+        c_chart, c_table = st.columns([1, 1])
+        with c_chart:
+            fig = build_vf_polar_chart(results)
+            st.pyplot(fig)
+            plt.close(fig)
+        with c_table:
+            st.subheader("📋 تفاصيل الاستجابة حسب الاتجاه")
+            st.dataframe(
+                [
+                    {
+                        "الاتجاه": r["label"],
+                        "النتيجة": "مرئي ✅" if r["seen"] else "غير مرئي ⚠️",
+                        "زمن الاستجابة (ث)": r["rt_sec"],
+                    }
+                    for r in results
+                ],
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        if len(missed_dirs) == 0:
+            st.success("✅ استجابة شاملة في جميع الاتجاهات المختبرة خلال هذه الجلسة الاسترشادية.")
+        else:
+            st.warning(
+                "⚠️ لوحظ عدم رصد أو تأخر في الاتجاهات التالية: ("
+                + "، ".join(missed_dirs)
+                + "). يُنصح بإعادة الفحص في إضاءة غرفة مناسبة أو مراجعة طبيب عيون لإجراء فحص مجال رؤية قياسي."
+            )
+    else:
+        st.info("اضغطي على **بدء / إعادة ضبط الاختبار التفاعلي** لبدء جلسة فحص مجال الرؤية.")
+
 elif st.session_state.page == "awareness":
     st.header("📚 التوعية الطبية حول الجلوكوما")
     st.markdown("""
     * **الجلوكوما (المياه الزرقاء):** تؤثر على العصب البصري وغالباً ترتبط بارتفاع ضغط العين، وقد تتطور دون أعراض واضحة في البداية.
     * **أهمية الفحص المبكر:** الكشف المبكر والمتابعة المنتظمة يساعدان في الحفاظ على الرؤية.
     * **التفسير البصري (`Grad-CAM`):** يوضح المناطق التي ركّز عليها النموذج لدعم شفافية الفحص.
+    * **مجال الرؤية (Visual Field):** متابعة الاستجابة الطرفية والمركزية تساعد في رصد أي نقص مبكر في الرؤية بجانب فحص قاع العين.
     """)
