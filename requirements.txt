@@ -1,7 +1,7 @@
 streamlit
 torch
 torchvision
-pillow
-numpy
 opencv-python-headless
-
+numpy
+Pillow
+matplotlib
