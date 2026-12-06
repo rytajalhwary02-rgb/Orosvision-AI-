@@ -150,14 +150,14 @@ def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD):
 # وحدة الفحص التفاعلي لمجال الرؤية (Visual Field Screening)
 # -------------------------------------------------------------
 VF_DIRECTIONS = [
-    ("شرق (يمين)", 0, (0.90, 0.50)),
-    ("شمال شرق", 45, (0.80, 0.20)),
-    ("شمال (أعلى)", 90, (0.50, 0.10)),
-    ("شمال غرب", 135, (0.20, 0.20)),
-    ("غرب (يسار)", 180, (0.10, 0.50)),
-    ("جنوب غرب", 225, (0.20, 0.80)),
-    ("جنوب (أسفل)", 270, (0.50, 0.90)),
-    ("جنوب شرق", 315, (0.80, 0.80)),
+    ("شرق (يمين)", 0, (0.92, 0.50)),
+    ("شمال شرق", 45, (0.83, 0.17)),
+    ("شمال (أعلى)", 90, (0.50, 0.08)),
+    ("شمال غرب", 135, (0.17, 0.17)),
+    ("غرب (يسار)", 180, (0.08, 0.50)),
+    ("جنوب غرب", 225, (0.17, 0.83)),
+    ("جنوب (أسفل)", 270, (0.50, 0.92)),
+    ("جنوب شرق", 315, (0.83, 0.83)),
 ]
 
 
@@ -165,12 +165,12 @@ def init_vf_state(mode: str = "محيطي (Peripheral)"):
     dirs = VF_DIRECTIONS.copy()
     if mode == "مركزي (Central)":
         dirs = [
-            ("شرق قريب", 0, (0.68, 0.50)),
-            ("شمال قريب", 90, (0.50, 0.30)),
-            ("غرب قريب", 180, (0.32, 0.50)),
-            ("جنوب قريب", 270, (0.50, 0.70)),
-            ("شمال شرق قريب", 45, (0.63, 0.35)),
-            ("شمال غرب قريب", 135, (0.37, 0.35)),
+            ("شرق قريب", 0, (0.70, 0.50)),
+            ("شمال قريب", 90, (0.50, 0.28)),
+            ("غرب قريب", 180, (0.30, 0.50)),
+            ("جنوب قريب", 270, (0.50, 0.72)),
+            ("شمال شرق قريب", 45, (0.64, 0.34)),
+            ("شمال غرب قريب", 135, (0.36, 0.34)),
         ]
     random.shuffle(dirs)
     st.session_state["vf_queue"] = dirs
@@ -179,30 +179,41 @@ def init_vf_state(mode: str = "محيطي (Peripheral)"):
     st.session_state["vf_stim_start"] = time.time()
 
 
-def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int):
+def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int, arena_h_px: int, target_dist_cm: int):
     x_pct = pos[0] * 100.0
     y_pct = pos[1] * 100.0
     arena_html = f"""
     <div style="
         position: relative;
         width: 100%;
-        height: 330px;
+        height: {arena_h_px}px;
         background: radial-gradient(circle at center, #162436 0%, #0b121c 100%);
         border: 2px solid #2b4563;
-        border-radius: 14px;
+        border-radius: 16px;
         overflow: hidden;
         margin: 10px 0 14px 0;
     ">
+        <div style="
+            position: absolute;
+            top: 10px;
+            left: 14px;
+            background: rgba(15, 23, 42, 0.78);
+            color: #e2e8f0;
+            padding: 5px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            border: 1px solid #334155;
+        ">📏 البُعد الموصى به عن الشاشة: <b>{target_dist_cm} سم</b> تقريباً</div>
         <div style="
             position: absolute;
             left: 50%;
             top: 50%;
             transform: translate(-50%, -50%);
             color: #ffffff;
-            font-size: 28px;
+            font-size: 32px;
             font-weight: bold;
             user-select: none;
-            text-shadow: 0 0 8px rgba(255,255,255,0.45);
+            text-shadow: 0 0 10px rgba(255,255,255,0.55);
         ">+</div>
         <div style="
             position: absolute;
@@ -213,15 +224,15 @@ def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int):
             height: {dot_px}px;
             background-color: #38bdf8;
             border-radius: 50%;
-            box-shadow: 0 0 14px #38bdf8;
+            box-shadow: 0 0 16px #38bdf8;
         " title="{stim_label}"></div>
         <div style="
             position: absolute;
             bottom: 10px;
             right: 14px;
-            color: #94a3b8;
+            color: #cbd5e1;
             font-size: 12px;
-        ">ثبّت نظرك على علامة (+) في المنتصف دون تحريك العين نحو النقطة</div>
+        ">ثبّت نظرك على علامة (+) في المنتصف على بُعد نحو {target_dist_cm} سم دون تحريك العين نحو النقطة</div>
     </div>
     """
     st.markdown(arena_html, unsafe_allow_html=True)
@@ -428,13 +439,22 @@ elif st.session_state.page == "visual_field":
     p_name = st.session_state.get("patient_name", "غير محدد")
     st.markdown(f"**الملف النشط:** {p_name}")
 
-    cfg1, cfg2, cfg3 = st.columns(3)
+    st.info(
+        "📏 **إرشاد المسافة والوضعية:** اجلس/ي أمام الشاشة (سواء تاب أو هاتف أو لابتوب) على بُعد مريح ومناسب نحو **35–45 سم** تقريباً، "
+        "مع تثبيت مستوى الشاشة بموازاة العين وإضاءة غرفة هادية، وركّز/ي نظرك على علامة **`+`** في المنتصف طوال المحطات."
+    )
+
+    cfg1, cfg2, cfg3, cfg4 = st.columns(4)
     with cfg1:
         vf_mode = st.selectbox("نطاق الفحص", ["محيطي (Peripheral)", "مركزي (Central)"])
     with cfg2:
         dot_px = st.slider("حجم النقطة الضوئية (px)", min_value=10, max_value=28, value=16, step=2)
     with cfg3:
+        arena_h_px = st.slider("ارتفاع شاشة التفاعل (px)", min_value=420, max_value=680, value=500, step=20)
+    with cfg4:
         tested_eye = st.selectbox("العين المفحوصة", ["العين اليمنى (OD)", "العين اليسرى (OS)", "كلتا العينين"])
+
+    target_dist_cm = 40 if vf_mode == "محيطي (Peripheral)" else 45
 
     if st.button("▶️ بدء / إعادة ضبط الاختبار التفاعلي", use_container_width=True):
         init_vf_state(vf_mode)
@@ -450,9 +470,12 @@ elif st.session_state.page == "visual_field":
         current_step = len(results) + 1
 
         st.progress(len(results) / max(total_steps, 1))
-        st.markdown(f"**المحطة {current_step} من {total_steps}** — حدّد هل لاحظت النقطة دون تحريك نظرك عن (`+`)")
+        st.markdown(
+            f"**المحطة {current_step} من {total_steps}** — "
+            f"على بُعد نحو **{target_dist_cm} سم**، حدّد هل لاحظت النقطة دون تحريك نظرك عن (`+`)"
+        )
 
-        render_vf_arena(current_label, current_pos, dot_px)
+        render_vf_arena(current_label, current_pos, dot_px, arena_h_px, target_dist_cm)
 
         b1, b2 = st.columns(2)
         with b1:
@@ -493,6 +516,7 @@ elif st.session_state.page == "visual_field":
         st.session_state["vf_summary"] = {
             "eye": tested_eye,
             "mode": vf_mode,
+            "recommended_dist_cm": target_dist_cm,
             "detection_pct": detection_pct,
             "avg_rt": avg_rt,
             "missed_dirs": missed_dirs,
