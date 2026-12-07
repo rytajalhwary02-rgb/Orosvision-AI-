@@ -24,7 +24,7 @@ WEIGHTS_PATH = "best_glaucoma_clahe_finetuned.pth"
 
 
 # -------------------------------------------------------------
-# تحميل الموديل الحقيقي + CLAHE + Grad-CAM
+# تحميل الموديل الحقيقي + قص تلقائي + CLAHE + Grad-CAM
 # -------------------------------------------------------------
 @st.cache_resource
 def load_glaucoma_model(weights_path: str):
@@ -74,6 +74,57 @@ class GradCAM:
         return cam, prob
 
 
+def auto_crop_fundus_region(pil_img: Image.Image, pad_ratio: float = 0.12) -> Image.Image:
+    """
+    قص تلقائي ذكي يركز على منطقة قاع العين (الأحمر/البرتقالي/الأصفر والأوعية)
+    ويقلل ظهور الكشاف السفلي أو الخلفية الخارجية بدون تدخل يدوي.
+    """
+    rgb = np.array(pil_img.convert("RGB"))
+    h, w, _ = rgb.shape
+
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    red_mask1 = cv2.inRange(hsv, np.array([0, 65, 55]), np.array([25, 255, 255]))
+    red_mask2 = cv2.inRange(hsv, np.array([155, 65, 55]), np.array([180, 255, 255]))
+    warm_mask = cv2.bitwise_or(red_mask1, red_mask2)
+
+    warm_mask[int(h * 0.82):, :] = 0
+    warm_mask = cv2.medianBlur(warm_mask, 7)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+    warm_mask = cv2.morphologyEx(warm_mask, cv2.MORPH_CLOSE, kernel)
+
+    contours, _ = cv2.findContours(warm_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    if contours:
+        best_cnt = max(contours, key=cv2.contourArea)
+        area = cv2.contourArea(best_cnt)
+        if area > (h * w) * 0.015:
+            x, y, bw, bh = cv2.boundingRect(best_cnt)
+            cx = x + bw // 2
+            cy = y + bh // 2
+            side = int(max(bw, bh) * (1.0 + pad_ratio * 2.0))
+            side = max(min(side, h, w), int(min(h, w) * 0.25))
+
+            x1 = max(0, cx - side // 2)
+            y1 = max(0, cy - side // 2)
+            x2 = min(w, x1 + side)
+            y2 = min(h, y1 + side)
+            x1 = max(0, x2 - side)
+            y1 = max(0, y2 - side)
+
+            cropped = rgb[y1:y2, x1:x2]
+            if cropped.size > 0:
+                return Image.fromarray(cropped)
+
+    side = int(min(h, w) * 0.52)
+    cx = w // 2
+    cy = int(h * 0.44)
+    x1 = max(0, cx - side // 2)
+    y1 = max(0, cy - side // 2)
+    x2 = min(w, x1 + side)
+    y2 = min(h, y1 + side)
+    return Image.fromarray(rgb[y1:y2, x1:x2])
+
+
 def apply_clahe_rgb(pil_img: Image.Image, clip_limit: float = 2.0, tile_grid_size=(8, 8)) -> Image.Image:
     rgb = np.array(pil_img.convert("RGB"))
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
@@ -100,9 +151,8 @@ def compute_three_way_breakdown(p_glaucoma: float):
     """
     p_normal_raw = 1.0 - p_glaucoma
 
-    # درجة الغموض/التقارب: تكون أعلى ما يمكن عندما p_glaucoma قريبة من 0.50
-    certainty = abs(p_glaucoma - 0.5) * 2.0  # من 0 (حيرة تامة) إلى 1 (حسم تام)
-    ambiguity_weight = (1.0 - certainty) * 0.45  # أقصى وزن للمؤشر التالت عند الحيرة
+    certainty = abs(p_glaucoma - 0.5) * 2.0
+    ambiguity_weight = (1.0 - certainty) * 0.45
 
     other_review = ambiguity_weight
     glaucoma_adj = p_glaucoma * (1.0 - ambiguity_weight)
@@ -116,11 +166,12 @@ def compute_three_way_breakdown(p_glaucoma: float):
     }
 
 
-def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD):
+def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD, use_auto_crop: bool = True):
     model = load_glaucoma_model(WEIGHTS_PATH)
     grad_cam = GradCAM(model, model.layer4[-1])
 
-    clahe_img = apply_clahe_rgb(pil_img)
+    working_img = auto_crop_fundus_region(pil_img) if use_auto_crop else pil_img.convert("RGB")
+    clahe_img = apply_clahe_rgb(working_img)
     resized_clahe = np.array(clahe_img.resize((224, 224)))
     inp = _preprocess(clahe_img).unsqueeze(0).to(DEVICE)
 
@@ -138,6 +189,7 @@ def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD):
     return {
         "pred_label": pred_label,
         "prob": float(prob),
+        "cropped_img": working_img.resize((224, 224)),
         "clahe_img": Image.fromarray(resized_clahe),
         "overlay_img": Image.fromarray(overlay),
         "glaucoma_pct": breakdown["glaucoma_pct"],
@@ -203,7 +255,7 @@ def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int, aren
             border-radius: 8px;
             font-size: 12px;
             border: 1px solid #334155;
-        ">📱 قرّب الشاشة/الفون لمسافة قريبة نحو <b>{target_dist_cm} سم</b> تقريباً</div>
+        ">📱 قرّب الشاشة لمسافة قريبة نحو <b>{target_dist_cm} سم</b> تقريباً</div>
         <div style="
             position: absolute;
             left: 50%;
@@ -232,7 +284,7 @@ def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int, aren
             right: 14px;
             color: #cbd5e1;
             font-size: 12px;
-        ">قرّب الشاشة نحو {target_dist_cm} سم وثبّت نظرك على (+) في المنتصف دون تحريك العين نحو النقطة</div>
+        ">قرّب الشاشة نحو {target_dist_cm} سم وثبّت نظرك على علامة (+) في المنتصف دون تحريك العين نحو النقطة</div>
     </div>
     """
     st.markdown(arena_html, unsafe_allow_html=True)
@@ -362,19 +414,23 @@ elif st.session_state.page == "screening":
             f"{'، '.join(risk_factors) if risk_factors else 'لا يوجد عوامل خطورة مسجلة'}"
         )
 
+        use_auto_crop = st.checkbox("✂️ قص تلقائي لمنطقة قاع العين (استبعاد الكشاف والأطراف تلقائياً)", value=True)
         uploaded_file = st.file_uploader("ارفع صورة قاع العين (Fundus Image)...", type=["jpg", "jpeg", "png"])
 
         if uploaded_file is not None:
             raw_img = Image.open(uploaded_file).convert("RGB")
             try:
-                with st.spinner("جاري تطبيق CLAHE وتشغيل ResNet18 وتوليد Grad-CAM..."):
-                    out = run_real_inference(raw_img, threshold=THRESHOLD)
+                with st.spinner("جاري القص التلقائي وتطبيق CLAHE وتشغيل ResNet18 وتوليد Grad-CAM..."):
+                    out = run_real_inference(raw_img, threshold=THRESHOLD, use_auto_crop=use_auto_crop)
 
-                col_a, col_b = st.columns(2)
+                col_a, col_b, col_c = st.columns(3)
                 with col_a:
+                    st.subheader("✂️ منطقة قاع العين المقصوصة")
+                    st.image(out["cropped_img"], use_container_width=True)
+                with col_b:
                     st.subheader("📷 الصورة بعد تحسين الإضاءة (CLAHE)")
                     st.image(out["clahe_img"], use_container_width=True)
-                with col_b:
+                with col_c:
                     st.subheader("🧠 خريطة التركيز البصري (Grad-CAM)")
                     st.image(out["overlay_img"], use_container_width=True)
 
@@ -423,11 +479,11 @@ elif st.session_state.page == "temporal":
     with col_old:
         old_file = st.file_uploader("صورة فحص سابقة", type=["jpg", "jpeg", "png"], key="temp_old")
         if old_file:
-            st.image(apply_clahe_rgb(Image.open(old_file)), caption="الفحص السابق (بعد CLAHE)", use_container_width=True)
+            st.image(apply_clahe_rgb(auto_crop_fundus_region(Image.open(old_file))), caption="الفحص السابق (مقصوص + CLAHE)", use_container_width=True)
     with col_new:
         new_file = st.file_uploader("صورة فحص أحدث", type=["jpg", "jpeg", "png"], key="temp_new")
         if new_file:
-            st.image(apply_clahe_rgb(Image.open(new_file)), caption="الفحص الأحدث (بعد CLAHE)", use_container_width=True)
+            st.image(apply_clahe_rgb(auto_crop_fundus_region(Image.open(new_file))), caption="الفحص الأحدث (مقصوص + CLAHE)", use_container_width=True)
 
 elif st.session_state.page == "visual_field":
     st.header("👁️‍🗨️ تحديد وفحص مجال الرؤية التفاعلي (Visual Field)")
@@ -440,7 +496,7 @@ elif st.session_state.page == "visual_field":
     st.markdown(f"**الملف النشط:** {p_name}")
 
     st.info(
-        "📱 **إرشاد القُرب والوضعية:** قرّب/ي الفون أو التاب من عينك لمسافة قريبة ومريحة نحو **15 سم** تقريباً (أو **20 سم** في الفحص المركزي) "
+        "📱 **إرشاد القُرب والوضعية:** قرّب/ي الشاشة من عينك لمسافة قريبة ومريحة نحو **15 سم** تقريباً (أو **20 سم** في الفحص المركزي) "
         "بحيث لا تسبب زغللة أو إجهاداً للعين، مع تثبيت النظر على علامة **`+`** في المنتصف طوال المحطات."
     )
 
