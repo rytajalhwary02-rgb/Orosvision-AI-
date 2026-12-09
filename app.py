@@ -1,3 +1,4 @@
+import base64
 import os
 import time
 import cv2
@@ -17,38 +18,109 @@ st.set_page_config(
     layout="wide"
 )
 
-st.markdown("""
-    <style>
-        .med-card {
-            background: rgba(255, 255, 255, 0.94);
-            border: 1px solid #dbeafe;
-            border-radius: 20px;
-            padding: 28px;
-            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
-        }
-        .indigo-tagline {
-            text-align: center;
-            color: #1d4ed8;
-            font-weight: 700;
-            letter-spacing: 0.3px;
-        }
-    </style>
-""", unsafe_allow_html=True)
-
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 THRESHOLD = 0.42
 WEIGHTS_PATH = "best_glaucoma_clahe_finetuned.pth"
 LOGO_PATH = "logo.png"
 
 
-def show_logo_if_exists(width: int = 120, centered: bool = True):
-    if os.path.exists(LOGO_PATH):
-        if centered:
-            _, c_mid, _ = st.columns([2, 2, 2])
-            with c_mid:
-                st.image(LOGO_PATH, width=width, use_container_width=False)
-        else:
-            st.image(LOGO_PATH, width=width, use_container_width=False)
+def get_logo_base64(logo_path: str) -> str | None:
+    if os.path.exists(logo_path):
+        with open(logo_path, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
+    return None
+
+
+LOGO_B64 = get_logo_base64(LOGO_PATH)
+
+st.markdown("""
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+
+        html, body, [class*="css"] {
+            font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', sans-serif !important;
+        }
+
+        h1, h2, h3, .med-title {
+            font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif !important;
+            color: #1e3a8a !important;
+        }
+
+        .logo-square-wrapper {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 8px auto 16px auto;
+        }
+
+        .logo-square-box {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #f8fafc;
+            border: 1.5px solid #bfdbfe;
+            border-radius: 22px;
+            box-shadow: 0 10px 24px rgba(30, 58, 138, 0.08);
+            overflow: hidden;
+        }
+
+        .logo-square-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            padding: 10px;
+        }
+
+        .med-blue-heading {
+            text-align: center;
+            color: #1d4ed8 !important;
+            font-weight: 700 !important;
+        }
+
+        .med-blue-sub {
+            text-align: center;
+            color: #2563eb !important;
+            font-weight: 500;
+        }
+
+        .med-card {
+            background: rgba(248, 250, 252, 0.96);
+            border: 1px solid #bfdbfe;
+            border-radius: 20px;
+            padding: 28px;
+            box-shadow: 0 10px 28px rgba(30, 58, 138, 0.06);
+        }
+
+        .stButton > button {
+            border-radius: 12px !important;
+            border: 1px solid #93c5fd !important;
+            color: #1e3a8a !important;
+            font-weight: 600 !important;
+            font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', sans-serif !important;
+        }
+
+        .stButton > button:hover {
+            border-color: #1d4ed8 !important;
+            background-color: #eff6ff !important;
+            color: #1d4ed8 !important;
+        }
+    </style>
+""", unsafe_allow_html=True)
+
+
+def render_centered_square_logo(size_px: int = 230):
+    if not LOGO_B64:
+        return
+    st.markdown(
+        f"""
+        <div class="logo-square-wrapper">
+            <div class="logo-square-box" style="width: {size_px}px; height: {size_px}px;">
+                <img src="data:image/png;base64,{LOGO_B64}" alt="OrosVision AI Logo">
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # -------------------------------------------------------------
@@ -234,10 +306,10 @@ if "page" not in st.session_state:
 
 if st.session_state.page == "splash":
     st.markdown("<br>", unsafe_allow_html=True)
-    show_logo_if_exists(width=240, centered=True)
-    st.markdown("<h1 style='text-align: center; color: #0f172a; margin-top: 8px;'>OrosVision AI</h1>", unsafe_allow_html=True)
-    st.markdown("<h3 class='indigo-tagline'>رُؤيةٌ تَستَبِقُ الظَّلام</h3>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align: center; color: #475569;'>منصة الذكاء الاصطناعي التفسيري للفحص المبكر للجلوكوما</p>", unsafe_allow_html=True)
+    render_centered_square_logo(size_px=240)
+    st.markdown("<h1 class='med-blue-heading' style='margin-top: 6px;'>OrosVision AI</h1>", unsafe_allow_html=True)
+    st.markdown("<h3 class='med-blue-heading'>رُؤيةٌ تَستَبِقُ الظَّلام</h3>", unsafe_allow_html=True)
+    st.markdown("<p class='med-blue-sub'>منصة الذكاء الاصطناعي التفسيري للفحص المبكر للجلوكوما</p>", unsafe_allow_html=True)
 
     _, col2, _ = st.columns([1.2, 1, 1.2])
     with col2:
@@ -247,22 +319,22 @@ if st.session_state.page == "splash":
             st.rerun()
     st.stop()
 
-show_logo_if_exists(width=110, centered=True)
-st.markdown("<h2 style='text-align: center; color: #0f172a; margin-bottom: 0;'>OrosVision AI: Clinical Intelligence Platform</h2>", unsafe_allow_html=True)
-st.markdown("<p class='indigo-tagline' style='font-size: 16px; margin-bottom: 16px;'>رُؤيةٌ تَستَبِقُ الظَّلام</p>", unsafe_allow_html=True)
+render_centered_square_logo(size_px=135)
+st.markdown("<h2 class='med-blue-heading' style='margin-bottom: 2px;'>OrosVision AI: Clinical Intelligence Platform</h2>", unsafe_allow_html=True)
+st.markdown("<p class='med-blue-sub' style='font-size: 16px; margin-bottom: 16px;'>رُؤيةٌ تَستَبِقُ الظَّلام</p>", unsafe_allow_html=True)
 
 nav1, nav2, nav3, nav4 = st.columns(4)
 with nav1:
-    if st.button("١ـ بيانات المريض", use_container_width=True):
+    if st.button("١ـ بيانات المريض 📝", use_container_width=True):
         st.session_state.page = "intake"
 with nav2:
     if st.button("٢ـ الفحص الذكي (AI)", use_container_width=True):
         st.session_state.page = "screening"
 with nav3:
-    if st.button("٣ـ المتابعة الزمنية", use_container_width=True):
+    if st.button("٣ـ المتابعة الزمنية 📈", use_container_width=True):
         st.session_state.page = "temporal"
 with nav4:
-    if st.button("٤ـ التوعية الطبية", use_container_width=True):
+    if st.button("٤ـ التوعية الطبية 🔅", use_container_width=True):
         st.session_state.page = "awareness"
 
 st.markdown("---")
@@ -406,19 +478,19 @@ elif st.session_state.page == "temporal":
 elif st.session_state.page == "awareness":
     st.markdown("""
         <div class="med-card">
-            <h2 style="color: #1e3a8a; margin-top:0;">رسالة أمل ونبض إنساني | Medical Awareness & Heart</h2>
-            <p style="font-size: 19px !important; color: #1e3a8a; font-weight: 700 !important; line-height: 1.8; margin-bottom: 20px;">
+            <h2 style="color: #1e3a8a; margin-top:0;">💌 رسالة أمل ونبض إنساني | Medical Awareness & Heart</h2>
+            <p style="font-size: 19px !important; color: #1d4ed8; font-weight: 700 !important; line-height: 1.8; margin-bottom: 20px;">
                 "النور هو أغلى ما يمتلكه الإنسان لرؤية أحبابه وجمال هذا العالم.. والجلوكوما تُعرف بـ (اللص الصامت للبصر) لأنها تسرق النور تدريجياً وبدون ألم."
             </p>
-            <p style="font-size: 17px !important; color: #334155; line-height: 1.8;">
+            <p style="font-size: 17px !important; color: #1e3a8a; line-height: 1.8;">
                 لأننا نؤمن أن كل عين تستحق أن تستمر في رؤية النور، ولأن الكشف المبكر يحمي أكثر من <b>90%</b> من المرضى من فقدان البصر الدائم (وفقًا لتقديرات منظمة الصحة العالمية)، وُلدت منصة <b>OrosVision AI</b>.. لكي نكون درعًا وقائيًا يحمي العيون قبل أن يمتد إليها الظلام.
             </p>
-            <div style="margin-top: 25px; padding: 20px; background: rgba(239, 246, 255, 0.9); border-radius: 18px; border-right: 5px solid #1e3a8a;">
+            <div style="margin-top: 25px; padding: 20px; background: rgba(239, 246, 255, 0.95); border-radius: 18px; border-right: 5px solid #1d4ed8;">
                 <p style="margin: 0 0 10px 0; color: #1d4ed8; font-weight: 700; line-height: 1.8;">
-                    الضوء ينسل بلا صخب، واليقظة المبكرة تقيم السد بوجه العتمة. هذا الموقع عين ساهرة ترصد الخلل قبل أن يطال البصر.
+                    الضوء ينسل بلا صخب، واليقظة المبكرة تقيم السد بوجه العتمة. هذا الموقع عين ساهرة ترصد الخلل قبل أن يطال البصر 🔆.
                 </p>
                 <p style="margin: 0; color: #1d4ed8; font-weight: 700; line-height: 1.8;">
-                    Light fades without a sound, and only early vigilance stands against the dark. This platform is a watchful eye, intercepting the unseen before it claims your sight.
+                    Light fades without a sound, and only early vigilance stands against the dark. This platform is a watchful eye, intercepting the unseen before it claims your sight 🔆.
                 </p>
             </div>
         </div>
