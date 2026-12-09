@@ -13,18 +13,24 @@ from torchvision import models, transforms
 # -------------------------------------------------------------
 st.set_page_config(
     page_title="OrosVision AI",
-    page_icon="🕯️",
+    page_icon="logo.png" if os.path.exists("logo.png") else None,
     layout="wide"
 )
 
 st.markdown("""
     <style>
         .med-card {
-            background: rgba(255, 255, 255, 0.92);
+            background: rgba(255, 255, 255, 0.94);
             border: 1px solid #dbeafe;
-            border-radius: 22px;
+            border-radius: 20px;
             padding: 28px;
             box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+        }
+        .indigo-tagline {
+            text-align: center;
+            color: #1d4ed8;
+            font-weight: 700;
+            letter-spacing: 0.3px;
         }
     </style>
 """, unsafe_allow_html=True)
@@ -35,14 +41,14 @@ WEIGHTS_PATH = "best_glaucoma_clahe_finetuned.pth"
 LOGO_PATH = "logo.png"
 
 
-def show_logo_if_exists(width: int = 130, centered: bool = False):
+def show_logo_if_exists(width: int = 120, centered: bool = True):
     if os.path.exists(LOGO_PATH):
         if centered:
-            _, c_mid, _ = st.columns([2, 1, 2])
+            _, c_mid, _ = st.columns([2, 2, 2])
             with c_mid:
-                st.image(LOGO_PATH, width=width)
+                st.image(LOGO_PATH, width=width, use_container_width=False)
         else:
-            st.image(LOGO_PATH, width=width)
+            st.image(LOGO_PATH, width=width, use_container_width=False)
 
 
 # -------------------------------------------------------------
@@ -227,44 +233,42 @@ if "page" not in st.session_state:
     st.session_state.page = "splash"
 
 if st.session_state.page == "splash":
-    st.markdown("<br><br>", unsafe_allow_html=True)
-    show_logo_if_exists(width=150, centered=True)
-    st.markdown("<h1 style='text-align: center; color: #0d3b66;'>👁️ OrosVision AI</h1>", unsafe_allow_html=True)
-    st.markdown("<h3 style='text-align: center; color: #2e6930;'>رُؤيةٌ تَستَبِقُ الظَّلام</h3>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align: center; color: #555;'>منصة الذكاء الاصطناعي التفسيري للفحص المبكر للجلوكوما</p>", unsafe_allow_html=True)
+    st.markdown("<br>", unsafe_allow_html=True)
+    show_logo_if_exists(width=240, centered=True)
+    st.markdown("<h1 style='text-align: center; color: #0f172a; margin-top: 8px;'>OrosVision AI</h1>", unsafe_allow_html=True)
+    st.markdown("<h3 class='indigo-tagline'>رُؤيةٌ تَستَبِقُ الظَّلام</h3>", unsafe_allow_html=True)
+    st.markdown("<p style='text-align: center; color: #475569;'>منصة الذكاء الاصطناعي التفسيري للفحص المبكر للجلوكوما</p>", unsafe_allow_html=True)
 
-    _, col2, _ = st.columns([1, 1, 1])
+    _, col2, _ = st.columns([1.2, 1, 1.2])
     with col2:
         st.markdown("<br>", unsafe_allow_html=True)
-        if st.button("⚕️ الدخول إلى المنصة الطبية", use_container_width=True):
+        if st.button("الدخول إلى المنصة الطبية", use_container_width=True):
             st.session_state.page = "intake"
             st.rerun()
     st.stop()
 
-hdr_logo, hdr_title = st.columns([1, 8])
-with hdr_logo:
-    show_logo_if_exists(width=85, centered=False)
-with hdr_title:
-    st.title("🕯️ OrosVision AI: Clinical Intelligence Platform")
+show_logo_if_exists(width=110, centered=True)
+st.markdown("<h2 style='text-align: center; color: #0f172a; margin-bottom: 0;'>OrosVision AI: Clinical Intelligence Platform</h2>", unsafe_allow_html=True)
+st.markdown("<p class='indigo-tagline' style='font-size: 16px; margin-bottom: 16px;'>رُؤيةٌ تَستَبِقُ الظَّلام</p>", unsafe_allow_html=True)
 
 nav1, nav2, nav3, nav4 = st.columns(4)
 with nav1:
-    if st.button("١ـ بيانَات المريض 📝", use_container_width=True):
+    if st.button("١ـ بيانات المريض", use_container_width=True):
         st.session_state.page = "intake"
 with nav2:
-    if st.button("٢ـ الفحص الذّكي (AI) 🔍", use_container_width=True):
+    if st.button("٢ـ الفحص الذكي (AI)", use_container_width=True):
         st.session_state.page = "screening"
 with nav3:
-    if st.button("٣ـ المُتابعة الزمنِية 📈", use_container_width=True):
+    if st.button("٣ـ المتابعة الزمنية", use_container_width=True):
         st.session_state.page = "temporal"
 with nav4:
-    if st.button("٤ـ التوعِية الطبية 🔅", use_container_width=True):
+    if st.button("٤ـ التوعية الطبية", use_container_width=True):
         st.session_state.page = "awareness"
 
 st.markdown("---")
 
 if st.session_state.page == "intake":
-    st.header("📝 التسجيل الإكلينيكي للمريض")
+    st.header("التسجيل الإكلينيكي للمريض")
     with st.form("patient_intake_form"):
         col1, col2 = st.columns(2)
         with col1:
@@ -274,7 +278,7 @@ if st.session_state.page == "intake":
             p_gender = st.selectbox("الجنس", ["ذكر", "أنثى"])
             p_phone = st.text_input("رقم للتواصل / ملاحظات")
 
-        st.markdown("### 🧬 التاريخ المرضي وعوامل الخطورة:")
+        st.markdown("### التاريخ المرضي وعوامل الخطورة")
         c1, c2, c3 = st.columns(3)
         with c1:
             has_diabetes = st.checkbox("مرض السكري (Diabetes)")
@@ -283,11 +287,11 @@ if st.session_state.page == "intake":
         with c3:
             has_family = st.checkbox("تاريخ عائلي للإصابة بالجلوكوما")
 
-        eye_notes = st.text_area("الأدوية الحالية أو ملاحظات إكلينيكية (مثل: إنسولين، قطرات ضغط العين...)")
+        eye_notes = st.text_area("الأدوية الحالية أو ملاحظات إكلينيكية (مثل: إنسولين، قطرات ضغط العين)")
 
-        if st.form_submit_button("حفظ والانتقال للفحص ➡️"):
+        if st.form_submit_button("حفظ والانتقال للفحص"):
             if not p_name.strip():
-                st.error("❌ يرجى إدخال اسم المريض أو كود الملف أولاً.")
+                st.error("يرجى إدخال اسم المريض أو كود الملف أولاً.")
             else:
                 st.session_state["patient_name"] = p_name.strip()
                 st.session_state["has_diabetes"] = has_diabetes
@@ -295,17 +299,17 @@ if st.session_state.page == "intake":
                 st.session_state["has_family"] = has_family
                 st.session_state["eye_notes"] = eye_notes.strip()
                 st.session_state["intake_complete"] = True
-                st.success("✅ تم حفظ البيانات بنجاح.")
+                st.success("تم حفظ البيانات بنجاح.")
                 time.sleep(0.5)
                 st.session_state.page = "screening"
                 st.rerun()
 
 elif st.session_state.page == "screening":
-    st.header("🔍 الفحص اللحظي لقاع العين والتحليل التفسيري (Grad-CAM)")
+    st.header("الفحص اللحظي لقاع العين والتحليل التفسيري (Grad-CAM)")
 
     if not st.session_state.get("intake_complete", False):
-        st.warning("⚠️ يرجى إدخال بيانات المريض أولاً في صفحة التسجيل.")
-        if st.button("الانتقال لصفحة التسجيل ⬅️"):
+        st.warning("يرجى إدخال بيانات المريض أولاً في صفحة التسجيل.")
+        if st.button("الانتقال لصفحة التسجيل"):
             st.session_state.page = "intake"
             st.rerun()
     else:
@@ -328,8 +332,8 @@ elif st.session_state.page == "screening":
             f"{'، '.join(risk_factors) if risk_factors else 'لا يوجد عوامل خطورة مسجلة'}"
         )
 
-        use_auto_crop = st.checkbox("✂️ قص تلقائي لمنطقة قاع العين (استبعاد الكشاف والأطراف تلقائياً)", value=True)
-        uploaded_file = st.file_uploader("ارفع صورة قاع العين (Fundus Image)...", type=["jpg", "jpeg", "png"])
+        use_auto_crop = st.checkbox("قص تلقائي لمنطقة قاع العين (استبعاد الكشاف والأطراف تلقائياً)", value=True)
+        uploaded_file = st.file_uploader("ارفع صورة قاع العين (Fundus Image)", type=["jpg", "jpeg", "png"])
 
         if uploaded_file is not None:
             raw_img = Image.open(uploaded_file).convert("RGB")
@@ -339,13 +343,13 @@ elif st.session_state.page == "screening":
 
                 col_a, col_b, col_c = st.columns(3)
                 with col_a:
-                    st.subheader("✂️ منطقة قاع العين المقصوصة")
+                    st.subheader("منطقة قاع العين المقصوصة")
                     st.image(out["cropped_img"], use_container_width=True)
                 with col_b:
-                    st.subheader("📷 الصورة بعد تحسين الإضاءة (CLAHE)")
+                    st.subheader("الصورة بعد تحسين الإضاءة (CLAHE)")
                     st.image(out["clahe_img"], use_container_width=True)
                 with col_c:
-                    st.subheader("🧠 خريطة التركيز البصري (Grad-CAM)")
+                    st.subheader("خريطة التركيز البصري (Grad-CAM)")
                     st.image(out["overlay_img"], use_container_width=True)
 
                 st.markdown("---")
@@ -361,34 +365,34 @@ elif st.session_state.page == "screening":
 
                 if out["pred_label"] == 1:
                     st.error(
-                        "⚠️ **تنبيه فحص مبدئي:** نتيجة الموديل تتجاوز العتبة المعتمدة (0.42) وتشير لاشتباه جلوكوما. "
+                        "تنبيه فحص مبدئي: نتيجة الموديل تتجاوز العتبة المعتمدة (0.42) وتشير لاشتباه جلوكوما. "
                         "يُنصح بمراجعة طبيب عيون مختص."
                     )
                 elif out["other_pct"] >= 25.0:
                     st.warning(
-                        "⚠️ **نتيجة غير حاسمة / تحتاج مراجعة:** النسبتان متقاربتان نسبياً، مما يرفع مؤشر المراجعة "
-                        "أو احتمالية وجود تغيرات/أسباب بصرية أخرى تستدعي فحصاً متخصصاً."
+                        "نتيجة غير حاسمة / تحتاج مراجعة: النسبتان متقاربتان نسبياً، مما يرفع مؤشر المراجعة "
+                        "أو احتمالية وجود تغيرات أو أسباب بصرية أخرى تستدعي فحصاً متخصصاً."
                     )
                 else:
                     st.success(
-                        "✅ **نتيجة فحص مبدئي:** المؤشر يميل بوضوح نحو الحالة السليمة مع ضرورة المتابعة الدورية."
+                        "نتيجة فحص مبدئي: المؤشر يميل بوضوح نحو الحالة السليمة مع ضرورة المتابعة الدورية."
                     )
 
                 if risk_factors:
                     st.info(
-                        "📌 **ملاحظة من الملف الإكلينيكي:** تم تسجيل ("
+                        "ملاحظة من الملف الإكلينيكي: تم تسجيل ("
                         + "، ".join(risk_factors)
                         + "). يُنصح بأخذ هذه العوامل في الاعتبار عند المتابعة الطبية."
                     )
 
             except FileNotFoundError:
                 st.error(
-                    f"❌ لم يتم العثور على ملف الأوزان: `{WEIGHTS_PATH}`. "
+                    f"لم يتم العثور على ملف الأوزان: `{WEIGHTS_PATH}`. "
                     "ارفعي `best_glaucoma_clahe_finetuned.pth` بجانب `app.py`."
                 )
 
 elif st.session_state.page == "temporal":
-    st.header("📈 المتابعة الزمنية (مقارنة صورتين)")
+    st.header("المتابعة الزمنية (مقارنة صورتين)")
     col_old, col_new = st.columns(2)
     with col_old:
         old_file = st.file_uploader("صورة فحص سابقة", type=["jpg", "jpeg", "png"], key="temp_old")
@@ -402,19 +406,19 @@ elif st.session_state.page == "temporal":
 elif st.session_state.page == "awareness":
     st.markdown("""
         <div class="med-card">
-            <h2 style="color: #1e3a8a; margin-top:0;">💌رسالـةُ أملٍ ونبضٌ إنسانِي | Medical Awareness & Heart</h2>
+            <h2 style="color: #1e3a8a; margin-top:0;">رسالة أمل ونبض إنساني | Medical Awareness & Heart</h2>
             <p style="font-size: 19px !important; color: #1e3a8a; font-weight: 700 !important; line-height: 1.8; margin-bottom: 20px;">
                 "النور هو أغلى ما يمتلكه الإنسان لرؤية أحبابه وجمال هذا العالم.. والجلوكوما تُعرف بـ (اللص الصامت للبصر) لأنها تسرق النور تدريجياً وبدون ألم."
             </p>
             <p style="font-size: 17px !important; color: #334155; line-height: 1.8;">
-                لأننا نؤمن أن كل عين تستحق أن تستمر في رؤية النور، ولأن الكشف المبكر يحمي أكثر من <b>90%</b> من المرضى من فقدان البصر الدائم (وفقًا لتقديرات منظمة الصحة العالمية)، وُلدت منصة <b>OrosVision AI</b>.. لكي نكون دِرعًا وقائيًـا يحمي العُيون قبل أن يمتد إليها الظلام .
+                لأننا نؤمن أن كل عين تستحق أن تستمر في رؤية النور، ولأن الكشف المبكر يحمي أكثر من <b>90%</b> من المرضى من فقدان البصر الدائم (وفقًا لتقديرات منظمة الصحة العالمية)، وُلدت منصة <b>OrosVision AI</b>.. لكي نكون درعًا وقائيًا يحمي العيون قبل أن يمتد إليها الظلام.
             </p>
             <div style="margin-top: 25px; padding: 20px; background: rgba(239, 246, 255, 0.9); border-radius: 18px; border-right: 5px solid #1e3a8a;">
-                <p style="margin: 0 0 10px 0; color: #1e40af; font-weight: 700; line-height: 1.8;">
-                    الضُّـوء ينسلُّ بلا صَخب، و اليقظـةُ المبكرَة تُقيم السدَّ بوجه العتمـة . هذا الموقع عينٌ ساهِـرة ترصد الخلل قبل أن يطَـال البصر🔆 .
+                <p style="margin: 0 0 10px 0; color: #1d4ed8; font-weight: 700; line-height: 1.8;">
+                    الضوء ينسل بلا صخب، واليقظة المبكرة تقيم السد بوجه العتمة. هذا الموقع عين ساهرة ترصد الخلل قبل أن يطال البصر.
                 </p>
-                <p style="margin: 0; color: #1e40af; font-weight: 700; line-height: 1.8;">
-                    Light fades without a sound, and only early vigilance stands against the dark. This platform is a watchful eye, intercepting the unseen before it claims your sight🔆 .
+                <p style="margin: 0; color: #1d4ed8; font-weight: 700; line-height: 1.8;">
+                    Light fades without a sound, and only early vigilance stands against the dark. This platform is a watchful eye, intercepting the unseen before it claims your sight.
                 </p>
             </div>
         </div>
