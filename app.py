@@ -1,7 +1,6 @@
-import random
+import os
 import time
 import cv2
-import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 import streamlit as st
@@ -18,9 +17,32 @@ st.set_page_config(
     layout="wide"
 )
 
+st.markdown("""
+    <style>
+        .med-card {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid #dbeafe;
+            border-radius: 22px;
+            padding: 28px;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+        }
+    </style>
+""", unsafe_allow_html=True)
+
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 THRESHOLD = 0.42
 WEIGHTS_PATH = "best_glaucoma_clahe_finetuned.pth"
+LOGO_PATH = "logo.png"
+
+
+def show_logo_if_exists(width: int = 130, centered: bool = False):
+    if os.path.exists(LOGO_PATH):
+        if centered:
+            _, c_mid, _ = st.columns([2, 1, 2])
+            with c_mid:
+                st.image(LOGO_PATH, width=width)
+        else:
+            st.image(LOGO_PATH, width=width)
 
 
 # -------------------------------------------------------------
@@ -199,124 +221,14 @@ def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD, use_a
 
 
 # -------------------------------------------------------------
-# وحدة الفحص التفاعلي لمجال الرؤية (Visual Field Screening)
-# -------------------------------------------------------------
-VF_DIRECTIONS = [
-    ("شرق (يمين)", 0, (0.92, 0.50)),
-    ("شمال شرق", 45, (0.83, 0.17)),
-    ("شمال (أعلى)", 90, (0.50, 0.08)),
-    ("شمال غرب", 135, (0.17, 0.17)),
-    ("غرب (يسار)", 180, (0.08, 0.50)),
-    ("جنوب غرب", 225, (0.17, 0.83)),
-    ("جنوب (أسفل)", 270, (0.50, 0.92)),
-    ("جنوب شرق", 315, (0.83, 0.83)),
-]
-
-
-def init_vf_state(mode: str = "محيطي (Peripheral)"):
-    dirs = VF_DIRECTIONS.copy()
-    if mode == "مركزي (Central)":
-        dirs = [
-            ("شرق قريب", 0, (0.70, 0.50)),
-            ("شمال قريب", 90, (0.50, 0.28)),
-            ("غرب قريب", 180, (0.30, 0.50)),
-            ("جنوب قريب", 270, (0.50, 0.72)),
-            ("شمال شرق قريب", 45, (0.64, 0.34)),
-            ("شمال غرب قريب", 135, (0.36, 0.34)),
-        ]
-    random.shuffle(dirs)
-    st.session_state["vf_queue"] = dirs
-    st.session_state["vf_results"] = []
-    st.session_state["vf_active"] = True
-    st.session_state["vf_stim_start"] = time.time()
-
-
-def render_vf_arena(stim_label: str, pos: tuple[float, float], dot_px: int, arena_h_px: int, target_dist_cm: int):
-    x_pct = pos[0] * 100.0
-    y_pct = pos[1] * 100.0
-    arena_html = f"""
-    <div style="
-        position: relative;
-        width: 100%;
-        height: {arena_h_px}px;
-        background: radial-gradient(circle at center, #162436 0%, #0b121c 100%);
-        border: 2px solid #2b4563;
-        border-radius: 16px;
-        overflow: hidden;
-        margin: 10px 0 14px 0;
-    ">
-        <div style="
-            position: absolute;
-            top: 10px;
-            left: 14px;
-            background: rgba(15, 23, 42, 0.78);
-            color: #e2e8f0;
-            padding: 5px 10px;
-            border-radius: 8px;
-            font-size: 12px;
-            border: 1px solid #334155;
-        ">📱 قرّب الشاشة لمسافة قريبة نحو <b>{target_dist_cm} سم</b> تقريباً</div>
-        <div style="
-            position: absolute;
-            left: 50%;
-            top: 50%;
-            transform: translate(-50%, -50%);
-            color: #ffffff;
-            font-size: 32px;
-            font-weight: bold;
-            user-select: none;
-            text-shadow: 0 0 10px rgba(255,255,255,0.55);
-        ">+</div>
-        <div style="
-            position: absolute;
-            left: {x_pct:.1f}%;
-            top: {y_pct:.1f}%;
-            transform: translate(-50%, -50%);
-            width: {dot_px}px;
-            height: {dot_px}px;
-            background-color: #38bdf8;
-            border-radius: 50%;
-            box-shadow: 0 0 16px #38bdf8;
-        " title="{stim_label}"></div>
-        <div style="
-            position: absolute;
-            bottom: 10px;
-            right: 14px;
-            color: #cbd5e1;
-            font-size: 12px;
-        ">قرّب الشاشة نحو {target_dist_cm} سم وثبّت نظرك على علامة (+) في المنتصف دون تحريك العين نحو النقطة</div>
-    </div>
-    """
-    st.markdown(arena_html, unsafe_allow_html=True)
-
-
-def build_vf_polar_chart(results: list[dict]):
-    labels = [r["label"] for r in results]
-    angles_deg = [r["angle"] for r in results]
-    angles_rad = [np.deg2rad(a) for a in angles_deg]
-    radii = [1.0 if r["seen"] else 0.35 for r in results]
-    colors = ["#22c55e" if r["seen"] else "#ef4444" for r in results]
-
-    fig = plt.figure(figsize=(5.5, 5.5))
-    ax = fig.add_subplot(111, polar=True)
-    ax.scatter(angles_rad, radii, c=colors, s=180, edgecolors="white", linewidth=1.2, zorder=3)
-    ax.set_ylim(0, 1.25)
-    ax.set_yticks([0.35, 1.0])
-    ax.set_yticklabels(["غير مرئي", "مرئي"], fontsize=8)
-    ax.set_thetagrids(angles_deg, labels, fontsize=8)
-    ax.set_title("خريطة استجابة مجال الرؤية (Visual Field Map)", pad=16, fontsize=11)
-    fig.tight_layout()
-    return fig
-
-
-# -------------------------------------------------------------
 # التنقل والواجهة
 # -------------------------------------------------------------
 if "page" not in st.session_state:
     st.session_state.page = "splash"
 
 if st.session_state.page == "splash":
-    st.markdown("<br><br><br>", unsafe_allow_html=True)
+    st.markdown("<br><br>", unsafe_allow_html=True)
+    show_logo_if_exists(width=150, centered=True)
     st.markdown("<h1 style='text-align: center; color: #0d3b66;'>👁️ OrosVision AI</h1>", unsafe_allow_html=True)
     st.markdown("<h3 style='text-align: center; color: #2e6930;'>رُؤيةٌ تَستَبِقُ الظَّلام</h3>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; color: #555;'>منصة الذكاء الاصطناعي التفسيري للفحص المبكر للجلوكوما</p>", unsafe_allow_html=True)
@@ -329,8 +241,13 @@ if st.session_state.page == "splash":
             st.rerun()
     st.stop()
 
-st.title("🕯️ OrosVision AI: Clinical Intelligence Platform")
-nav1, nav2, nav3, nav4, nav5 = st.columns(5)
+hdr_logo, hdr_title = st.columns([1, 8])
+with hdr_logo:
+    show_logo_if_exists(width=85, centered=False)
+with hdr_title:
+    st.title("🕯️ OrosVision AI: Clinical Intelligence Platform")
+
+nav1, nav2, nav3, nav4 = st.columns(4)
 with nav1:
     if st.button("١ـ بيانَات المريض 📝", use_container_width=True):
         st.session_state.page = "intake"
@@ -343,9 +260,6 @@ with nav3:
 with nav4:
     if st.button("٤ـ التوعِية الطبية 🔅", use_container_width=True):
         st.session_state.page = "awareness"
-with nav5:
-    if st.button("٥ـ مجال الرؤية 👁️‍🗨️", use_container_width=True):
-        st.session_state.page = "visual_field"
 
 st.markdown("---")
 
@@ -485,140 +399,23 @@ elif st.session_state.page == "temporal":
         if new_file:
             st.image(apply_clahe_rgb(auto_crop_fundus_region(Image.open(new_file))), caption="الفحص الأحدث (مقصوص + CLAHE)", use_container_width=True)
 
-elif st.session_state.page == "visual_field":
-    st.header("👁️‍🗨️ تحديد وفحص مجال الرؤية التفاعلي (Visual Field)")
-    st.caption(
-        "اختبار مبدئي استرشادي لتقييم الاستجابة البصرية في الاتجاهات المختلفة أثناء تثبيت النظر على المركز. "
-        "لا يُعد بديلاً عن جهاز فحص مجال الرؤية الطبي (Perimeter)."
-    )
-
-    p_name = st.session_state.get("patient_name", "غير محدد")
-    st.markdown(f"**الملف النشط:** {p_name}")
-
-    st.info(
-        "📱 **إرشاد القُرب والوضعية:** قرّب/ي الشاشة من عينك لمسافة قريبة ومريحة نحو **15 سم** تقريباً (أو **20 سم** في الفحص المركزي) "
-        "بحيث لا تسبب زغللة أو إجهاداً للعين، مع تثبيت النظر على علامة **`+`** في المنتصف طوال المحطات."
-    )
-
-    cfg1, cfg2, cfg3, cfg4 = st.columns(4)
-    with cfg1:
-        vf_mode = st.selectbox("نطاق الفحص", ["محيطي (Peripheral)", "مركزي (Central)"])
-    with cfg2:
-        dot_px = st.slider("حجم النقطة الضوئية (px)", min_value=10, max_value=28, value=16, step=2)
-    with cfg3:
-        arena_h_px = st.slider("ارتفاع شاشة التفاعل (px)", min_value=420, max_value=680, value=500, step=20)
-    with cfg4:
-        tested_eye = st.selectbox("العين المفحوصة", ["العين اليمنى (OD)", "العين اليسرى (OS)", "كلتا العينين"])
-
-    target_dist_cm = 15 if vf_mode == "محيطي (Peripheral)" else 20
-
-    if st.button("▶️ بدء / إعادة ضبط الاختبار التفاعلي", use_container_width=True):
-        init_vf_state(vf_mode)
-        st.rerun()
-
-    queue = st.session_state.get("vf_queue", [])
-    results = st.session_state.get("vf_results", [])
-    vf_active = st.session_state.get("vf_active", False)
-
-    if vf_active and len(queue) > 0:
-        current_label, current_angle, current_pos = queue[0]
-        total_steps = len(queue) + len(results)
-        current_step = len(results) + 1
-
-        st.progress(len(results) / max(total_steps, 1))
-        st.markdown(
-            f"**المحطة {current_step} من {total_steps}** — "
-            f"قرّب الشاشة نحو **{target_dist_cm} سم**، وحدّد هل لاحظت النقطة دون تحريك نظرك عن (`+`)"
-        )
-
-        render_vf_arena(current_label, current_pos, dot_px, arena_h_px, target_dist_cm)
-
-        b1, b2 = st.columns(2)
-        with b1:
-            if st.button("👁️ رأيت النقطة", use_container_width=True):
-                rt = time.time() - st.session_state.get("vf_stim_start", time.time())
-                results.append({
-                    "label": current_label,
-                    "angle": current_angle,
-                    "seen": True,
-                    "rt_sec": round(rt, 2),
-                })
-                st.session_state["vf_results"] = results
-                st.session_state["vf_queue"] = queue[1:]
-                st.session_state["vf_stim_start"] = time.time()
-                st.rerun()
-        with b2:
-            if st.button("🙈 لم أرها / غير واضحة", use_container_width=True):
-                rt = time.time() - st.session_state.get("vf_stim_start", time.time())
-                results.append({
-                    "label": current_label,
-                    "angle": current_angle,
-                    "seen": False,
-                    "rt_sec": round(rt, 2),
-                })
-                st.session_state["vf_results"] = results
-                st.session_state["vf_queue"] = queue[1:]
-                st.session_state["vf_stim_start"] = time.time()
-                st.rerun()
-
-    elif len(results) > 0:
-        st.session_state["vf_active"] = False
-        seen_count = sum(1 for r in results if r["seen"])
-        detection_pct = (seen_count / len(results)) * 100.0
-        seen_rts = [r["rt_sec"] for r in results if r["seen"]]
-        avg_rt = (sum(seen_rts) / len(seen_rts)) if seen_rts else 0.0
-        missed_dirs = [r["label"] for r in results if not r["seen"]]
-
-        st.session_state["vf_summary"] = {
-            "eye": tested_eye,
-            "mode": vf_mode,
-            "recommended_dist_cm": target_dist_cm,
-            "detection_pct": detection_pct,
-            "avg_rt": avg_rt,
-            "missed_dirs": missed_dirs,
-        }
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("نسبة رصد النقاط", f"{detection_pct:.1f}%")
-        m2.metric("متوسط زمن الاستجابة", f"{avg_rt:.2f} ثانية")
-        m3.metric("اتجاهات لم تُرصد", f"{len(missed_dirs)} / {len(results)}")
-
-        c_chart, c_table = st.columns([1, 1])
-        with c_chart:
-            fig = build_vf_polar_chart(results)
-            st.pyplot(fig)
-            plt.close(fig)
-        with c_table:
-            st.subheader("📋 تفاصيل الاستجابة حسب الاتجاه")
-            st.dataframe(
-                [
-                    {
-                        "الاتجاه": r["label"],
-                        "النتيجة": "مرئي ✅" if r["seen"] else "غير مرئي ⚠️",
-                        "زمن الاستجابة (ث)": r["rt_sec"],
-                    }
-                    for r in results
-                ],
-                use_container_width=True,
-                hide_index=True,
-            )
-
-        if len(missed_dirs) == 0:
-            st.success("✅ استجابة شاملة في جميع الاتجاهات المختبرة خلال هذه الجلسة الاسترشادية.")
-        else:
-            st.warning(
-                "⚠️ لوحظ عدم رصد أو تأخر في الاتجاهات التالية: ("
-                + "، ".join(missed_dirs)
-                + "). يُنصح بإعادة الفحص في إضاءة غرفة مناسبة أو مراجعة طبيب عيون لإجراء فحص مجال رؤية قياسي."
-            )
-    else:
-        st.info("اضغطي على **بدء / إعادة ضبط الاختبار التفاعلي** لبدء جلسة فحص مجال الرؤية.")
-
 elif st.session_state.page == "awareness":
-    st.header("📚 التوعية الطبية حول الجلوكوما")
     st.markdown("""
-    * **الجلوكوما (المياه الزرقاء):** تؤثر على العصب البصري وغالباً ترتبط بارتفاع ضغط العين، وقد تتطور دون أعراض واضحة في البداية.
-    * **أهمية الفحص المبكر:** الكشف المبكر والمتابعة المنتظمة يساعدان في الحفاظ على الرؤية.
-    * **التفسير البصري (`Grad-CAM`):** يوضح المناطق التي ركّز عليها النموذج لدعم شفافية الفحص.
-    * **مجال الرؤية (Visual Field):** متابعة الاستجابة الطرفية والمركزية تساعد في رصد أي نقص مبكر في الرؤية بجانب فحص قاع العين.
-    """)
+        <div class="med-card">
+            <h2 style="color: #1e3a8a; margin-top:0;">💌رسالـةُ أملٍ ونبضٌ إنسانِي | Medical Awareness & Heart</h2>
+            <p style="font-size: 19px !important; color: #1e3a8a; font-weight: 700 !important; line-height: 1.8; margin-bottom: 20px;">
+                "النور هو أغلى ما يمتلكه الإنسان لرؤية أحبابه وجمال هذا العالم.. والجلوكوما تُعرف بـ (اللص الصامت للبصر) لأنها تسرق النور تدريجياً وبدون ألم."
+            </p>
+            <p style="font-size: 17px !important; color: #334155; line-height: 1.8;">
+                لأننا نؤمن أن كل عين تستحق أن تستمر في رؤية النور، ولأن الكشف المبكر يحمي أكثر من <b>90%</b> من المرضى من فقدان البصر الدائم (وفقًا لتقديرات منظمة الصحة العالمية)، وُلدت منصة <b>OrosVision AI</b>.. لكي نكون دِرعًا وقائيًـا يحمي العُيون قبل أن يمتد إليها الظلام .
+            </p>
+            <div style="margin-top: 25px; padding: 20px; background: rgba(239, 246, 255, 0.9); border-radius: 18px; border-right: 5px solid #1e3a8a;">
+                <p style="margin: 0 0 10px 0; color: #1e40af; font-weight: 700; line-height: 1.8;">
+                    الضُّـوء ينسلُّ بلا صَخب، و اليقظـةُ المبكرَة تُقيم السدَّ بوجه العتمـة . هذا الموقع عينٌ ساهِـرة ترصد الخلل قبل أن يطَـال البصر🔆 .
+                </p>
+                <p style="margin: 0; color: #1e40af; font-weight: 700; line-height: 1.8;">
+                    Light fades without a sound, and only early vigilance stands against the dark. This platform is a watchful eye, intercepting the unseen before it claims your sight🔆 .
+                </p>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
