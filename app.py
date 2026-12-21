@@ -1,907 +1,1465 @@
-import streamlit as st
+import base64
+import os
+import time
+import cv2
 import numpy as np
 from PIL import Image
-import time
-import os
+import streamlit as st
+import torch
+import torch.nn as nn
+from torchvision import models, transforms
 
-# إعدادات الواجهة وخصائص الصفحة
+# -------------------------------------------------------------
+# إعدادات الصفحة
+# -------------------------------------------------------------
 st.set_page_config(
     page_title="OrosVision AI",
-    page_icon="𓂀",
-    layout="wide",
-    initial_sidebar_state="collapsed"
+    page_icon="logo.png" if os.path.exists("logo.png") else None,
+    layout="wide"
 )
 
-# تخصيص CSS متطور ليعطي نكهة وفيب تصميمات Dribbble الطبية الحديثة (Bento Grid Style)
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&family=Inter:wght@500;600;700&display=swap');
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+THRESHOLD = 0.42
+WEIGHTS_PATH = "best_glaucoma_clahe_finetuned.pth"
+LOGO_PATH = "logo.png"
 
-html, body, [class*="css"], .stApp {
-    font-family: 'Cairo', 'Inter', sans-serif !important;
-    direction: rtl;
-    background: linear-gradient(135deg, #f0f4f8 0%, #e9eff5 100%) !important;
-    color: #0f172a !important;
-}
 
-/* بطاقات الـ Bento Grid الفاخرة المماثلة لتصميمات Dribbble */
-.med-card {
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border-radius: 28px;
-    padding: 32px;
-    box-shadow: 0 10px 30px rgba(30, 58, 138, 0.06);
-    border: 1px solid rgba(255, 255, 255, 1);
-    margin-bottom: 25px;
-    transition: all 0.3s ease;
-}
-
-.med-card:hover {
-    box-shadow: 0 15px 35px rgba(30, 58, 138, 0.1);
-    transform: translateY(-2px);
-}
-
-/* تنسيق الحقول والنماذج بانسيابية تامة */
-input, textarea, select, div[data-baseweb="select"] > div {
-    background-color: #f8fafc !important;
-    color: #0f172a !important;
-    border: 1.5px solid #cbd5e1 !important;
-    border-radius: 16px !important;
-    font-size: 16px !important;
-    font-weight: 700 !important;
-    padding: 14px 18px !important;
-}
-
-input:focus, textarea:focus {
-    border-color: #2563eb !important;
-    background-color: #ffffff !important;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1) !important;
-}
-
-/* أحجام الخطوط الواضحة والاحترافية */
-p, span, label, li {
-    font-size: 17px !important;
-    font-weight: 600 !important;
-    color: #334155 !important;
-    line-height: 1.8;
-}
-
-h1 {
-    font-size: 40px !important;
-    font-weight: 900 !important;
-    color: #1e3a8a !important;
-}
-
-h2 {
-    font-size: 28px !important;
-    font-weight: 800 !important;
-    color: #1e3a8a !important;
-}
-
-h3, h4 {
-    font-size: 22px !important;
-    font-weight: 700 !important;
-    color: #1d4ed8 !important;
-}
-
-/* أزرار التنقل والتبويب بتصميم عصري وناعم */
-.stButton>button {
-    font-family: 'Cairo', sans-serif !important;
-    border-radius: 16px !important;
-    font-weight: 800 !important;
-    font-size: 16px !important;
-    background: rgba(255, 255, 255, 0.9) !important;
-    color: #1e3a8a !important;
-    border: 1.5px solid #cbd5e1 !important;
-    padding: 14px 22px !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03) !important;
-    transition: all 0.3s ease !important;
-}
-
-.stButton>button:hover {
-    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important;
-    color: #ffffff !important;
-    border-color: transparent !important;
-    transform: translateY(-2px) !important;
-    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.25) !important;
-}
-
-/* ============================================================
-   إضافات OrosVision — نظام صفحات كامل (Home / Glaucoma / How / About / Research / FAQ)
-   ============================================================ */
-.block-container { padding-top: 2rem !important; max-width: 1180px !important; }
-
-/* الأزرار النشِطة في شريط التنقل */
-.stButton>button[kind="primary"] {
-    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important;
-    color: #ffffff !important;
-    border-color: transparent !important;
-    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.22) !important;
-}
-
-/* الهيرو */
-.hero { position: relative; overflow: hidden; background: radial-gradient(circle at 12% 18%, #1d4ed8 0%, #1e3a8a 46%, #0f2557 100%); border-radius: 34px; padding: 52px 46px 44px; margin-bottom: 26px; box-shadow: 0 24px 60px rgba(15, 37, 87, 0.26); }
-.hero:after { content: ""; position: absolute; left: -70px; bottom: -110px; width: 340px; height: 340px; border-radius: 50%; background: radial-gradient(circle, rgba(96,165,250,0.35), transparent 70%); }
-.hero-eyebrow { font-size: 13px; font-weight: 800; letter-spacing: 0.16em; color: #93c5fd !important; margin-bottom: 16px; direction: ltr; text-align: right; }
-.hero h1 { color: #ffffff !important; font-size: 46px !important; line-height: 1.3 !important; margin: 0 0 16px 0 !important; font-weight: 900 !important; }
-.hero p { color: #dbeafe !important; font-size: 19px !important; font-weight: 600 !important; line-height: 1.95 !important; margin: 0 !important; max-width: 800px; }
-.hero-tags { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 10px; }
-.hero-tags span { background: rgba(255,255,255,0.14); color: #e0ecff !important; border: 1px solid rgba(255,255,255,0.24); padding: 8px 16px; border-radius: 999px; font-size: 14px !important; font-weight: 700 !important; }
-
-/* الشبكات */
-.grid { display: grid; gap: 18px; margin-bottom: 26px; }
-.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 900px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
-
-/* البلاطات */
-.tile { background: rgba(255,255,255,0.92); border: 1px solid #ffffff; border-radius: 24px; padding: 26px; box-shadow: 0 10px 28px rgba(30,58,138,0.06); }
-.tile h3 { margin: 0 0 10px 0 !important; }
-.tile div { line-height: 1.9; }
-.ico { width: 46px; height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #e8f0fe; margin-bottom: 14px; }
-.muted { color: #64748b !important; font-size: 15px !important; font-weight: 600 !important; line-height: 1.9 !important; }
-.tiny { color: #94a3b8 !important; font-size: 13px !important; font-weight: 600 !important; line-height: 1.8 !important; }
-
-/* بطاقات الأرقام */
-.stat { background: #ffffff; border-radius: 22px; padding: 22px 24px; border: 1px solid #eef2f7; box-shadow: 0 10px 26px rgba(30,58,138,0.05); }
-.stat-num { font-size: 32px; font-weight: 900; color: #1e3a8a; line-height: 1.25; direction: ltr; text-align: right; }
-.stat-lab { font-size: 15px; font-weight: 700; color: #334155; margin-top: 6px; line-height: 1.75; }
-.stat-src { font-size: 12px; color: #94a3b8; margin-top: 10px; line-height: 1.6; }
-
-/* الخطوات */
-.step { display: flex; gap: 16px; align-items: flex-start; background: #ffffff; border-radius: 22px; padding: 22px 24px; border: 1px solid #eef2f7; margin-bottom: 14px; box-shadow: 0 8px 22px rgba(30,58,138,0.04); }
-.step-num { flex: 0 0 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, #1e3a8a, #2563eb); color: #ffffff; font-weight: 900; display: flex; align-items: center; justify-content: center; font-size: 17px; }
-.step-body { flex: 1; }
-.step-title { font-size: 18px; font-weight: 900; color: #1e3a8a; margin-bottom: 6px; }
-.step-text { font-size: 15px; font-weight: 600; color: #475569; line-height: 1.9; }
-
-/* فواصل وتنبيهات */
-.hr { height: 1px; background: linear-gradient(90deg, transparent, #dbe4ef, transparent); margin: 36px 0; }
-.disc { background: #fffbeb; border: 1px solid #fde68a; border-right: 5px solid #f59e0b; border-radius: 20px; padding: 20px 24px; margin: 22px 0; }
-.disc div { color: #92400e !important; font-weight: 700 !important; font-size: 15px !important; line-height: 1.9 !important; }
-.banner { background: rgba(30,58,138,0.06); border: 1px dashed rgba(30,58,138,0.3); border-radius: 18px; padding: 14px 20px; margin-bottom: 22px; }
-.banner div { color: #1e3a8a !important; font-weight: 800 !important; font-size: 14px !important; }
-.quote { background: rgba(239,246,255,0.9); border-right: 5px solid #1e3a8a; border-radius: 18px; padding: 22px 26px; }
-.quote div { color: #1e40af !important; font-weight: 700 !important; line-height: 1.95 !important; }
-
-/* المراجع */
-.ref { background: #ffffff; border: 1px solid #eef2f7; border-radius: 16px; padding: 14px 18px; margin-bottom: 10px; direction: ltr; text-align: left; }
-.ref div { font-size: 13.5px; line-height: 1.8; color: #475569 !important; font-weight: 600 !important; }
-
-/* التايم لاين */
-.tl { padding-right: 28px; }
-.tl-item { position: relative; padding: 0 0 24px 0; }
-.tl-item:before { content: ""; position: absolute; right: -28px; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 4px rgba(37,99,235,0.15); }
-.tl-item:after { content: ""; position: absolute; right: -23px; top: 19px; bottom: 0; width: 2px; background: #dbe4ef; }
-.tl-item:last-child:after { display: none; }
-.tl-when { font-size: 13px; font-weight: 900; color: #2563eb; margin-bottom: 4px; }
-.tl-what { font-size: 17px; font-weight: 800; color: #1e3a8a; margin-bottom: 4px; }
-.tl-desc { font-size: 15px; font-weight: 600; color: #64748b; line-height: 1.85; }
-
-/* الفوتر */
-.foot { margin-top: 48px; padding: 36px 34px 20px; border-radius: 28px; background: linear-gradient(135deg, #0f2557 0%, #1e3a8a 100%); }
-.foot-title { color: #ffffff !important; font-size: 21px; font-weight: 900; margin-bottom: 8px; }
-.foot-text { color: #cbd5e1 !important; font-size: 14px !important; font-weight: 600 !important; line-height: 1.9 !important; }
-.foot-grid { display: grid; grid-template-columns: 1.7fr 1fr; gap: 30px; }
-@media (max-width: 900px) { .foot-grid { grid-template-columns: 1fr; } }
-.foot-col-t { color: #ffffff !important; font-size: 13px; font-weight: 900; letter-spacing: 0.06em; margin-bottom: 10px; }
-.foot-item { color: #cbd5e1 !important; font-size: 13.5px !important; font-weight: 600 !important; margin-bottom: 7px; line-height: 1.7 !important; }
-.foot-bottom { border-top: 1px solid rgba(255,255,255,0.14); margin-top: 26px; padding-top: 16px; color: #93a4bd !important; font-size: 12.5px !important; font-weight: 600 !important; line-height: 1.8 !important; }
-
-/* إصلاح مهم: Streamlit بيغلّف العناوين وأزراره في عناصر span/p بتاخد التنسيق العام،
-   فبنرجّعها تاخد تنسيق العنصر الأصلي (العنوان أو الزرار) بدل ما تتصغّر أو يغيّر لونها */
-[data-testid="stHeadingWithActionElements"] { padding: 0 !important; margin: 0 !important; }
-[data-testid="stHeadingWithActionElements"] [data-heading-text] { font-size: inherit !important; color: inherit !important; font-weight: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; font-family: inherit !important; }
-.stButton > button p, .stButton > button span, .stButton > button div { color: inherit !important; font-size: inherit !important; font-weight: inherit !important; line-height: inherit !important; }
-.stMarkdown h1 span, .stMarkdown h2 span, .stMarkdown h3 span, .stMarkdown h4 span { font-size: inherit !important; color: inherit !important; font-weight: inherit !important; line-height: inherit !important; }
-
-/* الأسئلة الشائعة */
-div[data-testid="stExpander"] details { background: #ffffff !important; border: 1px solid #eef2f7 !important; border-radius: 18px !important; box-shadow: 0 8px 22px rgba(30,58,138,0.04); }
-div[data-testid="stExpander"] summary p { font-weight: 800 !important; color: #1e3a8a !important; font-size: 16px !important; }
-
-</style>
-""", unsafe_allow_html=True)
-
-if 'page' not in st.session_state:
-    st.session_state.page = 'splash'
-
-# دالة ذكية للبحث عن اللوجو محلياً
-def find_logo():
-    if os.path.exists("logo.png"):
-        return "logo.png"
-    for f in os.listdir('.'):
-        if f.lower().startswith('logo') or f.lower().startswith('blue') or f.endswith(('.png', '.jpg', '.jpeg')):
-            if f != 'app.py':
-                return f
+def get_logo_base64(logo_path: str) -> str | None:
+    if os.path.exists(logo_path):
+        with open(logo_path, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
     return None
 
-# 1. شاشة الترحيب (Splash Page)
-if st.session_state.page == 'splash':
-    st.markdown("<br>", unsafe_allow_html=True)
-    
-    col_l1, col_l2, col_l3 = st.columns([1, 1.5, 1])
-    with col_l2:
-        logo_path = find_logo()
-        if logo_path:
-            st.image(logo_path, use_container_width=True)
 
-    st.markdown("""
-<div class="med-card" style="text-align: center; max-width: 820px; margin: 20px auto;">
-    <h1 style="color: #1e3a8a; font-size: 42px !important; font-weight: 900 !important; margin-bottom: 8px;">رُؤيةٌ تَسْتَبِقُ الظَّلام</h1>
-    <h3 style="color: #2563eb; font-size: 24px !important; font-weight: 700 !important; margin-bottom: 20px;">Vision Preceding the Darkness</h3>
-    <p style="font-size: 18px !important; color: #475569; line-height: 1.8;">
-        منصة طبية تشخيصية متطورة تدمج الذكاء الاصطناعي التفسيري (XAI) وعدسة الهواتف الذكية لاكتشاف الجلوكوما مبكراً ومتابعة تطور العصب البصري عبر الزمن.
-    </p>
-</div>
-""", unsafe_allow_html=True)
-    
-    col1, col2, col3 = st.columns([1, 1.3, 1])
-    with col2:
-        if st.button("⚕️ الدخول إلى المنصة الطبية | Enter Clinical Platform", use_container_width=True):
-            st.session_state.page = 'intake'
-            st.rerun()
-        if st.button("👁️ تعرّف على المشروع أولًا | Explore the Platform", use_container_width=True, key="splash_explore"):
-            st.session_state.page = 'home'
-            st.rerun()
-        st.markdown("<div class='tiny' style='text-align:center; margin-top:16px;'>نموذج أولي بحثي (Prototype) — مش جهاز طبي معتمد، والنتائج توضيحية.</div>", unsafe_allow_html=True)
-            
-    st.stop()
+LOGO_B64 = get_logo_base64(LOGO_PATH)
 
-# ============================================================
-# الهيدر الطبي العلوي وشريط التنقل
-# ============================================================
 st.markdown("""
-<div style="background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); padding: 22px 26px; border-radius: 24px; border: 1px solid rgba(255, 255, 255, 1); margin-bottom: 16px; box-shadow: 0 8px 25px rgba(0,0,0,0.03);">
-<h2 style="margin:0; color: #1e3a8a; font-size: 26px !important;">OrosVision AI &nbsp;<span style="font-size: 16px; color: #64748b; font-weight: 600;">| Translational Clinical Screening Platform</span></h2>
-</div>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+
+        html, body, [class*="css"] {
+            font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', sans-serif !important;
+        }
+
+        h1, h2, h3, .med-title {
+            font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif !important;
+            color: #1e3a8a !important;
+        }
+
+        .logo-square-wrapper {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 8px auto 16px auto;
+        }
+
+        .logo-square-box {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #f8fafc;
+            border: 1.5px solid #bfdbfe;
+            border-radius: 22px;
+            box-shadow: 0 10px 24px rgba(30, 58, 138, 0.08);
+            overflow: hidden;
+        }
+
+        .logo-square-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            padding: 10px;
+        }
+
+        .med-blue-heading {
+            text-align: center;
+            color: #1d4ed8 !important;
+            font-weight: 700 !important;
+        }
+
+        .med-blue-sub {
+            text-align: center;
+            color: #2563eb !important;
+            font-weight: 500;
+        }
+
+        .med-card {
+            background: rgba(248, 250, 252, 0.96);
+            border: 1px solid #bfdbfe;
+            border-radius: 20px;
+            padding: 28px;
+            box-shadow: 0 10px 28px rgba(30, 58, 138, 0.06);
+        }
+
+        .stButton > button {
+            border-radius: 12px !important;
+            border: 1px solid #93c5fd !important;
+            color: #1e3a8a !important;
+            font-weight: 600 !important;
+            font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', sans-serif !important;
+        }
+
+        .stButton > button:hover {
+            border-color: #1d4ed8 !important;
+            background-color: #eff6ff !important;
+            color: #1d4ed8 !important;
+        }
+    </style>
 """, unsafe_allow_html=True)
 
-# شريط تنقل من صفّين، والزرار النشط بيظهر بلون مختلف
-NAV_ITEMS = [
-    ("🏠 الرئيسية", "home"),
-    ("👁️ عن الجلوكوما", "glaucoma"),
-    ("⚙️ إزاي بيشتغل", "how"),
-    ("📝 التسجيل الإكلينيكي", "intake"),
-    ("🔍 الفحص الذكي", "screening"),
-    ("📈 المتابعة الزمنية", "temporal"),
-    ("🎯 المشروع والفريق", "about"),
-    ("🧪 الأبحاث", "research"),
-    ("❓ أسئلة شائعة", "faq"),
-    ("💌 التوعية", "awareness"),
+
+
+# =====================================================================
+# [إضافة] طبقة تصميم الصفحات التعريفية
+# ملاحظة: لم يتم تعديل أي قاعدة CSS من قواعدك الأصلية.
+# كل القواعد هنا جديدة وبأسماء تبدأ بـ ov- ولا تلمس الصفحات التشغيلية.
+# =====================================================================
+
+st.markdown("""
+<style>
+    .ov-wrap {
+        direction: rtl;
+        text-align: right;
+        font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', sans-serif;
+        color: #1f2937;
+        max-width: 1060px;
+        margin: 0 auto;
+    }
+
+    .ov-hero {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid #bfdbfe;
+        border-radius: 26px;
+        padding: 42px 38px 36px 38px;
+        background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 52%, #e0f2fe 100%);
+        margin: 8px 0 24px 0;
+    }
+
+    .ov-hero::after {
+        content: "";
+        position: absolute;
+        left: -70px;
+        top: -80px;
+        width: 260px;
+        height: 260px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(37, 99, 235, 0.16), rgba(37, 99, 235, 0) 70%);
+        pointer-events: none;
+    }
+
+    .ov-eyebrow {
+        display: inline-block;
+        font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif;
+        font-size: 12.5px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: #1d4ed8;
+        background: #ffffff;
+        border: 1px solid #bfdbfe;
+        border-radius: 999px;
+        padding: 6px 15px;
+        margin-bottom: 18px;
+    }
+
+    .ov-h1 {
+        font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif;
+        font-size: 43px;
+        line-height: 1.2;
+        font-weight: 800;
+        color: #1e3a8a;
+        margin: 0 0 12px 0;
+    }
+
+    .ov-lead {
+        font-size: 18px;
+        line-height: 1.95;
+        color: #1e293b;
+        max-width: 780px;
+        margin: 0;
+    }
+
+    .ov-hero-note {
+        font-size: 13.5px;
+        line-height: 1.8;
+        color: #475569;
+        margin: 16px 0 0 0;
+        padding-top: 14px;
+        border-top: 1px dashed #bfdbfe;
+    }
+
+    .ov-stats {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 13px;
+        margin: 0 0 8px 0;
+    }
+
+    .ov-stat {
+        background: #ffffff;
+        border: 1px solid #dbeafe;
+        border-radius: 18px;
+        padding: 18px 16px 15px 16px;
+        box-shadow: 0 6px 18px rgba(30, 58, 138, 0.05);
+    }
+
+    .ov-stat b {
+        display: block;
+        font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif;
+        font-size: 27px;
+        font-weight: 800;
+        color: #1d4ed8;
+        line-height: 1.15;
+        text-align: right;
+    }
+
+    .ov-stat span {
+        display: block;
+        font-size: 13.5px;
+        line-height: 1.65;
+        color: #334155;
+        margin-top: 7px;
+    }
+
+    .ov-stat i {
+        display: block;
+        font-style: normal;
+        font-size: 11.5px;
+        line-height: 1.6;
+        color: #64748b;
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px solid #eff6ff;
+    }
+
+    .ov-sec {
+        margin: 36px 0 0 0;
+    }
+
+    .ov-kicker {
+        font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        color: #2563eb;
+        margin-bottom: 7px;
+    }
+
+    .ov-h2 {
+        font-size: 26px;
+        font-weight: 800;
+        color: #1e3a8a;
+        line-height: 1.35;
+        margin: 0 0 12px 0;
+    }
+
+    .ov-h3 {
+        font-size: 18px;
+        font-weight: 700;
+        color: #1e3a8a;
+        line-height: 1.5;
+        margin: 0 0 8px 0;
+    }
+
+    .ov-p {
+        font-size: 16px;
+        line-height: 1.95;
+        color: #1f2937;
+        margin: 0 0 12px 0;
+    }
+
+    .ov-p:last-child {
+        margin-bottom: 0;
+    }
+
+    .ov-muted {
+        font-size: 13.5px;
+        line-height: 1.8;
+        color: #64748b;
+    }
+
+    .ov-grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+    }
+
+    .ov-grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+    }
+
+    .ov-card {
+        background: #ffffff;
+        border: 1px solid #dbeafe;
+        border-radius: 18px;
+        padding: 20px 19px;
+        box-shadow: 0 6px 18px rgba(30, 58, 138, 0.04);
+    }
+
+    .ov-card h4 {
+        font-size: 16.5px;
+        font-weight: 700;
+        color: #1e3a8a;
+        margin: 0 0 8px 0;
+        line-height: 1.5;
+    }
+
+    .ov-card p {
+        font-size: 14.5px;
+        line-height: 1.85;
+        color: #334155;
+        margin: 0;
+    }
+
+    .ov-card .ov-idx {
+        display: inline-block;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 12px;
+        font-weight: 800;
+        color: #1d4ed8;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 8px;
+        padding: 2px 9px;
+        margin-bottom: 10px;
+    }
+
+    .ov-steps {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px;
+        margin-top: 4px;
+    }
+
+    .ov-step {
+        display: grid;
+        grid-template-columns: 46px 1fr;
+        gap: 14px;
+        align-items: start;
+        background: #ffffff;
+        border: 1px solid #dbeafe;
+        border-radius: 16px;
+        padding: 16px 18px;
+    }
+
+    .ov-step-n {
+        width: 46px;
+        height: 46px;
+        border-radius: 14px;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1d4ed8;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 17px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .ov-step h4 {
+        font-size: 16px;
+        font-weight: 700;
+        color: #1e3a8a;
+        margin: 2px 0 6px 0;
+    }
+
+    .ov-step p {
+        font-size: 14.5px;
+        line-height: 1.85;
+        color: #334155;
+        margin: 0;
+    }
+
+    .ov-step code,
+    .ov-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 1px 6px;
+        color: #0f172a;
+        direction: ltr;
+        display: inline-block;
+    }
+
+    .ov-rows {
+        border: 1px solid #dbeafe;
+        border-radius: 18px;
+        overflow: hidden;
+        background: #ffffff;
+    }
+
+    .ov-row {
+        display: grid;
+        grid-template-columns: 210px 1fr;
+        gap: 16px;
+        padding: 14px 18px;
+        border-bottom: 1px solid #eff6ff;
+    }
+
+    .ov-row:last-child {
+        border-bottom: none;
+    }
+
+    .ov-row-l {
+        font-size: 14.5px;
+        font-weight: 700;
+        color: #1e3a8a;
+        line-height: 1.7;
+    }
+
+    .ov-row-r {
+        font-size: 14.5px;
+        line-height: 1.85;
+        color: #334155;
+    }
+
+    .ov-quote {
+        border-right: 5px solid #1d4ed8;
+        background: rgba(239, 246, 255, 0.85);
+        border-radius: 16px;
+        padding: 20px 22px;
+        margin: 0;
+    }
+
+    .ov-quote p {
+        font-size: 17px;
+        line-height: 1.9;
+        font-weight: 700;
+        color: #1d4ed8;
+        margin: 0 0 8px 0;
+    }
+
+    .ov-quote span {
+        font-size: 13px;
+        color: #475569;
+    }
+
+    .ov-note {
+        background: #f8fafc;
+        border: 1px dashed #bfdbfe;
+        border-radius: 14px;
+        padding: 14px 17px;
+        font-size: 13.5px;
+        line-height: 1.85;
+        color: #475569;
+        margin-top: 14px;
+    }
+
+    .ov-alert {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        border-right: 5px solid #dc2626;
+        border-radius: 14px;
+        padding: 16px 18px;
+        margin-top: 14px;
+    }
+
+    .ov-alert b {
+        display: block;
+        color: #b91c1c;
+        font-size: 15px;
+        margin-bottom: 6px;
+    }
+
+    .ov-alert p {
+        font-size: 14px;
+        line-height: 1.85;
+        color: #7f1d1d;
+        margin: 0;
+    }
+
+    .ov-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+    }
+
+    .ov-tag {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #1d4ed8;
+        background: #ffffff;
+        border: 1px solid #bfdbfe;
+        border-radius: 999px;
+        padding: 5px 13px;
+    }
+
+    .ov-bullets {
+        margin: 0;
+        padding: 0 18px 0 0;
+        list-style: none;
+    }
+
+    .ov-bullets li {
+        position: relative;
+        font-size: 15px;
+        line-height: 1.9;
+        color: #334155;
+        margin-bottom: 7px;
+        padding-right: 18px;
+    }
+
+    .ov-bullets li::before {
+        content: "";
+        position: absolute;
+        right: 0;
+        top: 12px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #2563eb;
+    }
+
+    .ov-refs {
+        font-size: 13.5px;
+        line-height: 1.9;
+        color: #475569;
+        direction: ltr;
+        text-align: left;
+    }
+
+    .ov-refs li {
+        margin-bottom: 8px;
+    }
+
+    .ov-foot {
+        direction: rtl;
+        text-align: right;
+        font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', sans-serif;
+        max-width: 1060px;
+        margin: 44px auto 8px auto;
+        padding-top: 20px;
+        border-top: 1px solid #e2e8f0;
+    }
+
+    .ov-foot-top {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: baseline;
+        justify-content: space-between;
+    }
+
+    .ov-foot-brand {
+        font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif;
+        font-size: 15px;
+        font-weight: 800;
+        color: #1e3a8a;
+    }
+
+    .ov-foot-brand span {
+        font-family: 'IBM Plex Sans Arabic', sans-serif;
+        font-weight: 600;
+        font-size: 13.5px;
+        color: #2563eb;
+        margin-right: 8px;
+    }
+
+    .ov-foot-note {
+        font-size: 12.5px;
+        line-height: 1.8;
+        color: #64748b;
+        margin-top: 10px;
+    }
+
+    .ov-foot-legal {
+        font-size: 12px;
+        color: #94a3b8;
+        margin-top: 6px;
+        direction: ltr;
+        text-align: right;
+    }
+
+    @media (max-width: 900px) {
+        [class*="st-key-ov_nav_"] button {
+            min-height: 34px !important;
+            padding: 2px 6px !important;
+            font-size: 12.5px !important;
+        }
+        .ov-stats {
+            grid-template-columns: 1fr 1fr;
+        }
+        .ov-grid-2,
+        .ov-grid-3 {
+            grid-template-columns: 1fr;
+        }
+        .ov-row {
+            grid-template-columns: 1fr;
+            gap: 4px;
+        }
+        .ov-h1 {
+            font-size: 31px;
+        }
+        .ov-hero {
+            padding: 28px 20px 24px 20px;
+        }
+        .ov-h2 {
+            font-size: 22px;
+        }
+    }
+</style>
+""", unsafe_allow_html=True)
+def render_centered_square_logo(size_px: int = 230):
+    if not LOGO_B64:
+        return
+    st.markdown(
+        f"""
+        <div class="logo-square-wrapper">
+            <div class="logo-square-box" style="width: {size_px}px; height: {size_px}px;">
+                <img src="data:image/png;base64,{LOGO_B64}" alt="OrosVision AI Logo">
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# -------------------------------------------------------------
+# تحميل الموديل الحقيقي + قص تلقائي + CLAHE + Grad-CAM
+# -------------------------------------------------------------
+@st.cache_resource
+def load_glaucoma_model(weights_path: str):
+    model = models.resnet18(weights=None)
+    in_features = model.fc.in_features
+    model.fc = nn.Sequential(
+        nn.Dropout(0.3),
+        nn.Linear(in_features, 1)
+    )
+    state_dict = torch.load(weights_path, map_location=DEVICE)
+    model.load_state_dict(state_dict)
+    model.to(DEVICE)
+    model.eval()
+    return model
+
+
+class GradCAM:
+    def __init__(self, model, target_layer):
+        self.model = model
+        self.target_layer = target_layer
+        self.gradients = None
+        self.activations = None
+        self._register_hooks()
+
+    def _register_hooks(self):
+        def forward_hook(module, inp, out):
+            self.activations = out.detach()
+
+        def backward_hook(module, grad_in, grad_out):
+            self.gradients = grad_out[0].detach()
+
+        self.target_layer.register_forward_hook(forward_hook)
+        self.target_layer.register_full_backward_hook(backward_hook)
+
+    def generate(self, input_tensor):
+        self.model.zero_grad()
+        output = self.model(input_tensor)
+        prob = torch.sigmoid(output)[0, 0].item()
+
+        output[0, 0].backward()
+        weights = self.gradients.mean(dim=(2, 3), keepdim=True)
+        cam = (weights * self.activations).sum(dim=1, keepdim=True)
+        cam = torch.relu(cam).squeeze().cpu().numpy()
+
+        if cam.max() > 0:
+            cam = (cam - cam.min()) / (cam.max() - cam.min())
+        return cam, prob
+
+
+def auto_crop_fundus_region(pil_img: Image.Image, pad_ratio: float = 0.12) -> Image.Image:
+    """
+    قص تلقائي ذكي يركز على منطقة قاع العين (الأحمر/البرتقالي/الأصفر والأوعية)
+    ويقلل ظهور الكشاف السفلي أو الخلفية الخارجية بدون تدخل يدوي.
+    """
+    rgb = np.array(pil_img.convert("RGB"))
+    h, w, _ = rgb.shape
+
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    red_mask1 = cv2.inRange(hsv, np.array([0, 65, 55]), np.array([25, 255, 255]))
+    red_mask2 = cv2.inRange(hsv, np.array([155, 65, 55]), np.array([180, 255, 255]))
+    warm_mask = cv2.bitwise_or(red_mask1, red_mask2)
+
+    warm_mask[int(h * 0.82):, :] = 0
+    warm_mask = cv2.medianBlur(warm_mask, 7)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+    warm_mask = cv2.morphologyEx(warm_mask, cv2.MORPH_CLOSE, kernel)
+
+    contours, _ = cv2.findContours(warm_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    if contours:
+        best_cnt = max(contours, key=cv2.contourArea)
+        area = cv2.contourArea(best_cnt)
+        if area > (h * w) * 0.015:
+            x, y, bw, bh = cv2.boundingRect(best_cnt)
+            cx = x + bw // 2
+            cy = y + bh // 2
+            side = int(max(bw, bh) * (1.0 + pad_ratio * 2.0))
+            side = max(min(side, h, w), int(min(h, w) * 0.25))
+
+            x1 = max(0, cx - side // 2)
+            y1 = max(0, cy - side // 2)
+            x2 = min(w, x1 + side)
+            y2 = min(h, y1 + side)
+            x1 = max(0, x2 - side)
+            y1 = max(0, y2 - side)
+
+            cropped = rgb[y1:y2, x1:x2]
+            if cropped.size > 0:
+                return Image.fromarray(cropped)
+
+    side = int(min(h, w) * 0.52)
+    cx = w // 2
+    cy = int(h * 0.44)
+    x1 = max(0, cx - side // 2)
+    y1 = max(0, cy - side // 2)
+    x2 = min(w, x1 + side)
+    y2 = min(h, y1 + side)
+    return Image.fromarray(rgb[y1:y2, x1:x2])
+
+
+def apply_clahe_rgb(pil_img: Image.Image, clip_limit: float = 2.0, tile_grid_size=(8, 8)) -> Image.Image:
+    rgb = np.array(pil_img.convert("RGB"))
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=tile_grid_size)
+    cl = clahe.apply(l_ch)
+    merged = cv2.merge((cl, a_ch, b_ch))
+    return Image.fromarray(cv2.cvtColor(merged, cv2.COLOR_LAB2RGB))
+
+
+_preprocess = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+])
+
+
+def compute_three_way_breakdown(p_glaucoma: float):
+    """
+    يحسب:
+    - احتمالية الجلوكوما (من الموديل)
+    - احتمالية الحالة السليمة (1 - p_glaucoma)
+    - مؤشر مراجعة / احتمالات أخرى: يرتفع عندما تكون النسبتان متقاربتين حول المنتصف (عدم حسم واضح)
+    """
+    p_normal_raw = 1.0 - p_glaucoma
+
+    certainty = abs(p_glaucoma - 0.5) * 2.0
+    ambiguity_weight = (1.0 - certainty) * 0.45
+
+    other_review = ambiguity_weight
+    glaucoma_adj = p_glaucoma * (1.0 - ambiguity_weight)
+    normal_adj = p_normal_raw * (1.0 - ambiguity_weight)
+
+    total = glaucoma_adj + normal_adj + other_review
+    return {
+        "glaucoma_pct": (glaucoma_adj / total) * 100.0,
+        "normal_pct": (normal_adj / total) * 100.0,
+        "other_pct": (other_review / total) * 100.0,
+    }
+
+
+def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD, use_auto_crop: bool = True):
+    model = load_glaucoma_model(WEIGHTS_PATH)
+    grad_cam = GradCAM(model, model.layer4[-1])
+
+    working_img = auto_crop_fundus_region(pil_img) if use_auto_crop else pil_img.convert("RGB")
+    clahe_img = apply_clahe_rgb(working_img)
+    resized_clahe = np.array(clahe_img.resize((224, 224)))
+    inp = _preprocess(clahe_img).unsqueeze(0).to(DEVICE)
+
+    with torch.enable_grad():
+        cam, prob = grad_cam.generate(inp)
+
+    pred_label = 1 if prob >= threshold else 0
+    heatmap = cv2.resize(cam, (224, 224))
+    colored_cam = cv2.applyColorMap(np.uint8(255 * heatmap), cv2.COLORMAP_JET)
+    colored_cam = cv2.cvtColor(colored_cam, cv2.COLOR_BGR2RGB)
+    overlay = np.uint8(0.55 * resized_clahe + 0.45 * colored_cam)
+
+    breakdown = compute_three_way_breakdown(prob)
+
+    return {
+        "pred_label": pred_label,
+        "prob": float(prob),
+        "cropped_img": working_img.resize((224, 224)),
+        "clahe_img": Image.fromarray(resized_clahe),
+        "overlay_img": Image.fromarray(overlay),
+        "glaucoma_pct": breakdown["glaucoma_pct"],
+        "normal_pct": breakdown["normal_pct"],
+        "other_pct": breakdown["other_pct"],
+    }
+
+
+# -------------------------------------------------------------
+
+# =====================================================================
+# [إضافة] محتوى الصفحات التعريفية
+# كل الدوال هنا تُستدعى من قسم التوجيه في نهاية الملف فقط.
+# لا يوجد أي تعديل على دوال التشخيص أو الموديل أو المعالجة.
+# =====================================================================
+
+OV_NAV_PAGES = [
+    ("home", "الرئيسية"),
+    ("glaucoma", "عن الجلوكوما"),
+    ("how", "إزاي بيشتغل"),
+    ("project", "المشروع والفريق"),
+    ("research", "الأبحاث"),
+    ("faq", "أسئلة شائعة"),
 ]
 
-for row_start in range(0, len(NAV_ITEMS), 5):
-    nav_cols = st.columns(5)
-    for slot, (nav_label, nav_target) in enumerate(NAV_ITEMS[row_start:row_start + 5]):
-        with nav_cols[slot]:
-            if st.button(
-                nav_label,
-                use_container_width=True,
-                type="primary" if st.session_state.page == nav_target else "secondary",
-                key="nav_" + nav_target,
-            ):
-                st.session_state.page = nav_target
 
-st.markdown("<br>", unsafe_allow_html=True)
+def ov_go(page_key: str):
+    st.session_state.page = page_key
+    st.rerun()
 
+
+def ov_footer():
+    st.markdown("""
+<div class="ov-foot">
+<div class="ov-foot-top">
+<div class="ov-foot-brand">OrosVision AI<span>رُؤيةٌ تَستَبِقُ الظَّلام</span></div>
+<div class="ov-foot-note">Clinical Intelligence Platform · نسخة أولية للعرض والبحث</div>
+</div>
+<div class="ov-foot-note">هذه المنصة أداة فرز مبدئي مساعدة للطبيب، وليست جهازًا طبيًا معتمدًا، ولا تُستخدم للتشخيص النهائي أو كبديل عن فحص العيون المتخصص.</div>
+<div class="ov-foot-legal">© 2026 OrosVision AI</div>
+</div>
+""", unsafe_allow_html=True)
+
+
+def ov_page_home():
+    st.markdown("""
+<div class="ov-wrap">
+<div class="ov-hero">
+<div class="ov-eyebrow">Explainable AI · شاشة فرز سريرية رقمية</div>
+<div class="ov-h1">رُؤيةٌ تَستَبِقُ الظَّلام</div>
+<p class="ov-lead">منصة ذكاء اصطناعي تفسيري تساعد طبيب العيون على قراءة صورة قاع العين في خطوات واضحة: قص تلقائي لمنطقة قاع العين، تحسين تباين موضعي، تقدير احتمالي بنموذج تعلّم عميق، وخريطة حرارية تُبيّن على أي جزء من الصورة استند النموذج، إلى جانب الملف الإكلينيكي وعوامل الخطورة، وقبل أن يصل المريض إلى فقدان بصر لا رجعة فيه.</p>
+<p class="ov-hero-note">مخصّصة للاستخدام من قِبل الأطباء ومقدمي الرعاية الصحية في سياق الفرز والمراجعة، وليست أداة تشخيص ذاتي للأفراد.</p>
+</div>
+
+<div class="ov-stats">
+<div class="ov-stat"><b>80 مليون</b><span>عدد المصابين بالجلوكوما حول العالم (النطاق المذكور في البوستر 76–80 مليون)</span><i>Quigley &amp; Broman, BJO 2006</i></div>
+<div class="ov-stat"><b>111.8 مليون</b><span>العدد المتوقع للمصابين بحلول عام 2040</span><i>Tham et al., Ophthalmology 2014</i></div>
+<div class="ov-stat"><b><span dir="ltr">&gt; 50%</span></b><span>نسبة الحالات غير المشخّصة عالميًا، وتصل إلى 90% في بعض الدول محدودة الموارد</span><i>تقديرات صحية عالمية</i></div>
+<div class="ov-stat"><b>2 مليون</b><span>تقدير استرشادي لحالات الجلوكوما واعتلال العصب البصري في مصر</span><i>تقدير إقليمي استرشادي</i></div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">المشكلة</div>
+<div class="ov-h2">الجلوكوما تسرق البصر بصمت، والكشف يتأخر</div>
+<p class="ov-p">الجلوكوما هي السبب الأول للعمى الدائم غير القابل للعلاج، والثاني للعمى بشكل عام بعد المياه البيضاء. المشكلة أنها تبدأ بدون أعراض: يفقد المريض مجاله البصري المحيطي تدريجيًا، والمخ يكمّل الفراغ، فلا يلاحظ شيئًا حتى تصبح الرؤية المتبقية محدودة. وما يُفقد من ألياف العصب البصري لا يعود.</p>
+<p class="ov-p">في الممارسة، تُتابع حالات الاشتباه بفحوصات مرجعية مثل التصوير المقطعي للتماسك البصري (OCT) عادةً كل 4 إلى 6 شهور، ومجال الرؤية، وقياس ضغط العين. لكن كثيرًا من المرضى يصلون في مراحل متأخرة، لأن الفحص المتخصص يحتاج وقتًا وتجهيزًا ووصولًا لا يتوفر للجميع بنفس الدرجة.</p>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">ما تقدمه المنصة</div>
+<div class="ov-h2">أربعة أجزاء في شاشة واحدة</div>
+<div class="ov-grid-2">
+<div class="ov-card"><span class="ov-idx">01</span><h4>ملف إكلينيكي مع الصورة</h4><p>الاسم أو كود الملف، والعمر، والجنس، وعوامل الخطورة (السكري، ارتفاع ضغط الدم، التاريخ العائلي)، والأدوية والملاحظات، تُعرض بجانب نتيجة الصورة، لأن تفسير النتيجة يتغير بوجود هذه العوامل.</p></div>
+<div class="ov-card"><span class="ov-idx">02</span><h4>معالجة صورة تلقائية</h4><p>قص تلقائي لمنطقة قاع العين يستبعد الكشاف والانعكاسات السفلية، ثم تحسين تباين موضعي (CLAHE) على قناة الإضاءة فقط، لإبراز الأوعية الدموية والقرص البصري دون تشويه الألوان.</p></div>
+<div class="ov-card"><span class="ov-idx">03</span><h4>تقدير احتمالي بعتبة معتمدة</h4><p>شبكة ResNet18 مُهيّأة لصورة واحدة، تُخرج احتمالًا واحدًا يقارن بعتبة 0.42 المعتمدة من مرحلة التحقق، بدلًا من رقم صامت بلا مرجع.</p></div>
+<div class="ov-card"><span class="ov-idx">04</span><h4>تفسير بصري ومتابعة زمنية</h4><p>خريطة Grad-CAM تُظهر منطقة تركيز النموذج فوق صورة CLAHE، وتوزيع ثلاثي (جلوكوما / سليم / مراجعة)، ومقارنة بصرية بين فحص سابق وفحص أحدث.</p></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">المسار</div>
+<div class="ov-h2">ثلاث خطوات داخل المنصة</div>
+<div class="ov-steps">
+<div class="ov-step"><div class="ov-step-n">1</div><div><h4>تسجيل الملف الإكلينيكي</h4><p>بيانات المريض الأساسية وعوامل الخطورة والملاحظات. هذه الخطوة شرط لبدء الفحص، لأن النتيجة تُقرأ في سياقها.</p></div></div>
+<div class="ov-step"><div class="ov-step-n">2</div><div><h4>رفع صورة قاع العين</h4><p>صورة JPG أو PNG. يمكن تفعيل أو إلغاء القص التلقائي، ثم تُعرض ثلاث صور جنبًا إلى جنب: المنطقة المقصوصة، وبعد CLAHE، وخريطة التركيز البصري.</p></div></div>
+<div class="ov-step"><div class="ov-step-n">3</div><div><h4>قراءة النتيجة والتفسير</h4><p>النسب الثلاثية، والعتبة، والاحتمال الخام، ورسالة توجيه إكلينيكي حسب الحالة، مع ملاحظة تلقائية إذا كانت عوامل الخطورة مسجّلة في الملف.</p></div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">لمن هذه المنصة</div>
+<div class="ov-h2">أداة مساعدة، لا بديل</div>
+<div class="ov-grid-3">
+<div class="ov-card"><h4>أطباء العيون</h4><p>فرز سريع لصورة قاع العين قبل الفحص المرجعي، مع تفسير بصري يوضّح أساس النتيجة.</p></div>
+<div class="ov-card"><h4>عيادات الفرز والرعاية الأولية</h4><p>تحديد الحالات التي تحتاج تحويلًا عاجلًا لفحص متخصص، بدلًا من الانتظار حتى ظهور الأعراض.</p></div>
+<div class="ov-card"><h4>البحث والتعليم</h4><p>عرض شفاف لخط المعالجة والتفسير البصري، يمكن مناقشته وتطويره في سياق أكاديمي.</p></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-quote"><p>«الكشف المبكر يحمي أكثر من 90% من المرضى من فقدان البصر الدائم.»</p><span>وفقًا لتقديرات منظمة الصحة العالمية كما وردت في صفحة التوعية الطبية بالمنصة.</span></div>
+</div>
+</div>
+""", unsafe_allow_html=True)
+
+    _c1, _c2, _c3 = st.columns([1, 1, 1.2])
+    with _c1:
+        if st.button("ابدأ فحص مريض جديد", use_container_width=True, key="ov_home_cta_intake"):
+            ov_go("intake")
+    with _c2:
+        if st.button("شوف خط المعالجة كامل", use_container_width=True, key="ov_home_cta_how"):
+            ov_go("how")
+
+
+def ov_page_glaucoma():
+    st.markdown("""
+<div class="ov-wrap">
+<div class="ov-hero">
+<div class="ov-eyebrow">توعية طبية · Medical Awareness</div>
+<div class="ov-h1">عن الجلوكوما</div>
+<p class="ov-lead">الجلوكوما ليست مرضًا واحدًا، بل مجموعة من اعتلالات العصب البصري تتشارك في نتيجة واحدة: فقدان تدريجي لألياف العصب البصري وخلايا الشبكية، يبدأ من أطراف المجال البصري ويتقدم نحو المركز. الفقدان الذي يحدث لا يمكن استرجاعه، لكن التقدم يمكن إبطاؤه، ولهذا يكون التوقيت هو الفارق كله.</p>
+<p class="ov-hero-note">هذه الصفحة محتوى توعوي عام، ولا تُستخدم للتشخيص الذاتي. أي شك في الإصابة يحتاج فحصًا لدى طبيب عيون.</p>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">لماذا تُسمّى اللص الصامت</div>
+<div class="ov-h2">لا ألم، ولا علامة واضحة، ولا إنذار مبكر</div>
+<p class="ov-p">في النوع الأكثر شيوعًا لا يشعر المريض بشيء في المراحل الأولى. يضيق المجال البصري المحيطي ببطء، ويستكمل المخ الصورة من محيطه، فيبدو الإبصار طبيعيًا. كثير من الحالات تُكتشف بالمصادفة في فحص روتيني، أو بعد أن يكون جزء من المجال البصري قد فُقد بالفعل.</p>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">العامل القابل للتعديل</div><div class="ov-row-r">ارتفاع ضغط العين (IOP) هو أهم عامل خطر يمكن التأثير عليه بالعلاج، لكن الجلوكوما قد تحدث مع ضغط طبيعي أيضًا، ولهذا لا يكفي قياس الضغط وحده لنفي المرض.</div></div>
+<div class="ov-row"><div class="ov-row-l">ما يحدث في العصب</div><div class="ov-row-r">تلف تدريجي في ألياف العصب البصري يظهر في صورة قاع العين كتغيّر في مظهر القرص البصري (Optic Disc) وفي طبقة الألياف العصبية، ولهذا تُستخدم صور قاع العين في الفرز.</div></div>
+<div class="ov-row"><div class="ov-row-l">النتيجة إن تُركت</div><div class="ov-row-r">فقدان مجال بصري متزايد حتى «الرؤية النفقية»، ثم فقدان البصر. العلاج يبطئ التقدم ويحافظ على ما تبقى، ولا يعيد ما فُقد.</div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الأنواع</div>
+<div class="ov-h2">خمسة أشكال رئيسية</div>
+<div class="ov-grid-2">
+<div class="ov-card"><h4>الجلوكوما مفتوحة الزاوية</h4><p>الأكثر شيوعًا. تتطور ببطء وبدون أعراض واضحة، وتُكتشف عادةً في فحص روتيني أو بعد تقدم الفقدان.</p></div>
+<div class="ov-card"><h4>الجلوكوما مغلقة الزاوية</h4><p>قد تكون حادة ومصحوبة بألم شديد واحمرار وهالات حول الضوء وغثيان. هذه حالة طارئة تحتاج تدخلًا فوريًا.</p></div>
+<div class="ov-card"><h4>الجلوكوما ضغط طبيعي</h4><p>يحدث تلف العصب البصري رغم أن ضغط العين في المدى الطبيعي، ويرتبط غالبًا بعوامل وعائية أو تشنجية.</p></div>
+<div class="ov-card"><h4>الجلوكوما الثانوية</h4><p>تنتج عن سبب آخر: التهاب داخل العين، استخدام طويل للستيرويدات، السكري، أو انسداد الأوردة الشبكية.</p></div>
+<div class="ov-card"><h4>الجلوكوما الخلقية واليافعة</h4><p>أنواع تظهر في الطفولة أو الشباب، وتحتاج تقييمًا متخصصًا مبكرًا لأن أثرها على العصب يبدأ من عمر صغير.</p></div>
+<div class="ov-card"><h4>لماذا يهم التصنيف</h4><p>لأن مسار العلاج يختلف: القطرات والليزر والجراحة تُختار حسب النوع ودرجة التقدم وضغط العين المستهدف لكل مريض.</p></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">عوامل الخطورة</div>
+<div class="ov-h2">من يحتاج فحصًا دوريًا</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">العمر 40 عامًا أو أكثر</div><div class="ov-row-r">ارتفاع معدل الإصابة مع التقدم في العمر، ولهذا يُنصح بفحص دوري منتظم بعد الأربعين.</div></div>
+<div class="ov-row"><div class="ov-row-l">تاريخ عائلي للإصابة</div><div class="ov-row-r">وجود إصابة بين الأقارب من الدرجة الأولى يرفع الخطورة بشكل واضح، ويستدعي فحصًا أبكر.</div></div>
+<div class="ov-row"><div class="ov-row-l">مرض السكري</div><div class="ov-row-r">يرتبط باعتلال الشبكية السكري وبزيادة خطر الجلوكوما، ويحتاج متابعة قاع عين منتظمة.</div></div>
+<div class="ov-row"><div class="ov-row-l">ارتفاع ضغط العين (IOP)</div><div class="ov-row-r">أهم عامل خطر قابل للتعديل، ويُقاس في العيادة ويُتابع معه سمك القرنية.</div></div>
+<div class="ov-row"><div class="ov-row-l">قصر النظر الشديد</div><div class="ov-row-r">يرتبط بتغيّرات في شكل العين وزيادة خطر الإصابة، خصوصًا مع ارتفاع العبء المتوقع في السنوات القادمة.</div></div>
+<div class="ov-row"><div class="ov-row-l">قرنية رقيقة أو ضغط دم غير مستقر</div><div class="ov-row-r">تؤثر على دقة قراءة ضغط العين وعلى تروية العصب البصري، وتُؤخذ في الاعتبار عند التقييم.</div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الأعراض</div>
+<div class="ov-h2">ما يظهر في كل مرحلة</div>
+<div class="ov-grid-3">
+<div class="ov-card"><h4>مرحلة مبكرة</h4><p>لا أعراض. الفحص هو الطريقة الوحيدة للكشف، وغالبًا تظهر تغيّرات في القرص البصري قبل أي شكوى من المريض.</p></div>
+<div class="ov-card"><h4>مرحلة متوسطة</h4><p>فقدان في المجال البصري المحيطي، صعوبة في الرؤية الليلية أو في تقدير المسافات، وإحساس بأن «شيئًا ما ناقص» في الرؤية.</p></div>
+<div class="ov-card"><h4>مرحلة متقدمة</h4><p>رؤية نفقية: يبقى مجال ضيق في المركز، ويصبح التنقل والقراءة صعبًا. ما فُقد في هذه المرحلة لا يعود.</p></div>
+</div>
+<div class="ov-alert"><b>علامات تحتاج طوارئ فورًا</b><p>ألم شديد ومفاجئ في العين أو الجبهة، احمرار واضح، هالات ملوّنة حول الأضواء، غثيان أو قيء، وتراجع سريع في الإبصار. هذه صورة محتملة لجلوكوما مغلقة الزاوية الحادة وتحتاج تدخلًا طبيًا عاجلًا، لا انتظارًا.</p></div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الكشف والعلاج</div>
+<div class="ov-h2">كيف يتم التشخيص، وكيف يُدار المرض</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">قياس ضغط العين</div><div class="ov-row-r">الخطوة الأولى والأشهر، لكنها ليست كافية وحدها: جزء من الحالات يحدث مع ضغط طبيعي.</div></div>
+<div class="ov-row"><div class="ov-row-l">فحص القرص البصري</div><div class="ov-row-r">تقييم شكل القرص البصري وحجم التجويف وحدود الألياف العصبية، ويُدعَم بصور قاع العين.</div></div>
+<div class="ov-row"><div class="ov-row-l">التصوير المقطعي للتماسك البصري (OCT)</div><div class="ov-row-r">قياس سماكة طبقة الألياف العصبية الشبكية، ويُستخدم للمتابعة عادةً كل 4 إلى 6 شهور.</div></div>
+<div class="ov-row"><div class="ov-row-l">مجال الرؤية</div><div class="ov-row-r">خريطة وظيفية لمدى الإبصار في المحيط، وتكشف الفقدان قبل أن يلاحظه المريض.</div></div>
+<div class="ov-row"><div class="ov-row-l">فحص زاوية العين</div><div class="ov-row-r">Gonioscopy لتحديد نوع الجلوكوما (مفتوحة أو مغلقة)، وهو ما يحدد خطة العلاج.</div></div>
+<div class="ov-row"><div class="ov-row-l">العلاج</div><div class="ov-row-r">قطرات لتقليل إنتاج السائل أو زيادة تصريفه، ثم الليزر (مثل SLT أو فتح الزاوية)، ثم الجراحة عند الحاجة. الهدف هو إبطاء التقدم والحفاظ على المجال البصري المتبقي.</div></div>
+</div>
+<div class="ov-note">صور قاع العين، وهي مدخل هذه المنصة، تُستخدم للفرز والمتابعة البصرية، ولا تُغني عن OCT ومجال الرؤية وقياس ضغط العين في تأكيد التشخيص أو متابعته.</div>
+</div>
+</div>
+""", unsafe_allow_html=True)
+
+
+def ov_page_how():
+    st.markdown("""
+<div class="ov-wrap">
+<div class="ov-hero">
+<div class="ov-eyebrow">AI Pipeline · خط المعالجة</div>
+<div class="ov-h1">إزاي بيشتغل</div>
+<p class="ov-lead">من الصورة الخام إلى نتيجة قابلة للقراءة، بست خطوات محددة. كل خطوة لها سبب، وكل سبب يمكن مناقشته: لماذا نقتص؟ لماذا نحسّن التباين؟ لماذا نعرض ثلاثة أرقام بدل رقم واحد؟ ولماذا نضع خريطة حرارية بجانب النتيجة؟</p>
+<p class="ov-hero-note">الوصف هنا يطابق خط المعالجة الفعلي في المنصة: نفس ترتيب الخطوات ونفس المعاملات المستخدمة في الكود.</p>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الخطوات</div>
+<div class="ov-h2">ست خطوات من الصورة إلى النتيجة</div>
+<div class="ov-steps">
+<div class="ov-step"><div class="ov-step-n">1</div><div><h4>التسجيل الإكلينيكي وعوامل الخطورة</h4><p>قبل الصورة: الاسم أو كود الملف، والعمر، والجنس، والسكري، وارتفاع ضغط الدم، والتاريخ العائلي، والأدوية والملاحظات. <b>السبب:</b> النموذج يقرأ صورة، لكن الطبيب يقرأ مريضًا. النتيجة نفسها تعني شيئًا مختلفًا مع وجود سكري أو تاريخ عائلي، ولهذا تُعرض هذه العوامل بجانب النتيجة وتُضاف ملاحظة تلقائية عند تسجيلها.</p></div></div>
+<div class="ov-step"><div class="ov-step-n">2</div><div><h4>القص التلقائي لمنطقة قاع العين</h4><p>تُحوَّل الصورة إلى مساحة HSV، ويُبنى قناع للمنطقة الدافئة (أحمر/برتقالي/أصفر) الممثلة لقاع العين، مع استبعاد أسفل الصورة (آخر 18%) لتقليل أثر الكشاف والانعكاسات. يُنقّى القناع بـ <span class="ov-code">medianBlur(7)</span> ثم إغلاق مورفولوجي بنواة بيضاوية 15×15، ويُختار أكبر محيط تتجاوز مساحته 1.5% من مساحة الصورة، ويُقص حوله مربع بهامش 12%. <b>السبب:</b> صورة موبايل فيها خلفية وكشاف تُشتّت النموذج؛ القص يوحّد ما يراه ويقرّب الصورة من صور التدريب.</p></div></div>
+<div class="ov-step"><div class="ov-step-n">3</div><div><h4>تحسين التباين الموضعي (CLAHE)</h4><p>تحويل إلى فضاء LAB، ثم تطبيق CLAHE على قناة الإضاءة L فقط بمعامل <span class="ov-code">clipLimit=2.0</span> وشبكة <span class="ov-code">8×8</span>. <b>السبب:</b> إبراز الأوعية الدموية والقرص البصري في الصور منخفضة الإضاءة أو الملتقطة بكاميرا هاتف، مع الحفاظ على الألوان كما هي، لأن التعديل على قنوات اللون يغيّر ملامح قد يعتمد عليها النموذج.</p></div></div>
+<div class="ov-step"><div class="ov-step-n">4</div><div><h4>التحضير للإدخال</h4><p>تغيير الحجم إلى 224×224، تحويل إلى Tensor، وتطبيع بمعاملات ImageNet. <b>السبب:</b> هذا هو الشكل الذي تدرّب عليه النموذج؛ أي اختلاف في الحجم أو التطبيع يجعل الإدخال خارج التوزيع الذي يعرفه.</p></div></div>
+<div class="ov-step"><div class="ov-step-n">5</div><div><h4>التقدير الاحتمالي بـ ResNet18</h4><p>شبكة ResNet18 بطبقة أخيرة مخصّصة: <span class="ov-code">Dropout(0.3)</span> ثم <span class="ov-code">Linear(in_features, 1)</span>، تعمل على GPU إن توفرت وإلا على المعالج. المخرج يمرّ عبر sigmoid ليصبح احتمالًا واحدًا، يُقارن بعتبة <span class="ov-code">0.42</span> المعتمدة من مرحلة التحقق. <b>السبب:</b> العتبة ليست 0.5 افتراضيًا؛ هي ناتج ضبط على بيانات التحقق لتوازن بين تفويت الحالات وتنبيهات كاذبة في سياق الفرز.</p></div></div>
+<div class="ov-step"><div class="ov-step-n">6</div><div><h4>التفسير البصري والتوزيع الثلاثي</h4><p>خريطة Grad-CAM من الطبقة <span class="ov-code">layer4[-1]</span> عبر hooks على التدرجات، تُلوّن بـ COLORMAP_JET وتُدمج فوق صورة CLAHE بنسبة 55% للصورة و45% للخريطة. وبالتوازي يُحسب التوزيع الثلاثي: جلوكوما، سليم، ومراجعة/أسباب أخرى. <b>السبب:</b> النتيجة بدون تفسير غير قابلة للمراجعة؛ والخريطة تُظهر أين نظر النموذج، فيستطيع الطبيب الحكم إن كان التركيز منطقيًا على قاع العين والقرص البصري أم لا.</p></div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">قراءة الأرقام</div>
+<div class="ov-h2">إيه معنى النسب الثلاثة</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">احتمالية جلوكوما</div><div class="ov-row-r">حصة الاحتمال الخام بعد تعديلها بمعامل عدم الحسم. كلما كان الاحتمال الخام بعيدًا عن المنتصف، كانت هذه النسبة أوضح.</div></div>
+<div class="ov-row"><div class="ov-row-l">احتمالية سليم</div><div class="ov-row-r">مكمّل الاحتمال الخام (1 − p) بعد التعديل نفسه، ويُعرض منفصلًا حتى لا يُقرأ الرقم الأول كأنه القرار الوحيد.</div></div>
+<div class="ov-row"><div class="ov-row-l">مراجعة / أسباب أخرى</div><div class="ov-row-r">مؤشر يرتفع كلما اقترب الاحتمال الخام من المنتصف (0.5). يحسب المنطق درجة اليقين كـ <span class="ov-code">abs(p − 0.5) × 2</span>، ثم وزن عدم الحسم كـ <span class="ov-code">(1 − اليقين) × 0.45</span>. فائدته أن الحالة الحدّية تظهر كحالة تحتاج مراجعة، لا كحالة «سليمة» أو «مريضة» بثقة زائفة.</div></div>
+<div class="ov-row"><div class="ov-row-l">العتبة 0.42</div><div class="ov-row-r">إذا كان الاحتمال الخام ≥ 0.42 تُصنَّف الحالة كاشتباه جلوكوما وتظهر رسالة تنبيه. وإذا كان أقل من العتبة لكن مؤشر المراجعة ≥ 25% تظهر رسالة تحذير بعدم الحسم بدل رسالة التطمين.</div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">شفافية</div>
+<div class="ov-h2">ما أظهرته التجارب الأولية</div>
+<p class="ov-p">في تجارب المشروع: صورة قاع عين حقيقية مباشرة أعطت احتمالًا خامًا 0.9999 مع تركيز واضح على منطقة القرص البصري. أما صور البروتوتايب المقصوصة تلقائيًا فتراوحت احتمالاتها الخام بين 0.5637 و0.7325، وكلها أعلى من العتبة، وكان التركيز البصري ممتدًا على منطقة قاع العين. مثالان من التوزيع الثلاثي: 34.2% جلوكوما / 26.5% سليم / 39.3% مراجعة، و55.6% / 20.3% / 24.1%.</p>
+<div class="ov-note">هذه أرقام تجارب تشغيلية على عدد محدود من الصور، وليست مقاييس دقة (Accuracy/Sensitivity/Specificity). مقياس الدقة يحتاج مجموعة اختبار مسماة ومستقلة، ولم يُوثَّق بعد في هذا الإصدار. انخفاض الاحتمال في صور البروتوتايب مقارنة بالصورة المباشرة متوقع، بسبب إضاءة الطباعة وانعكاسات العدسة.</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الحدود</div>
+<div class="ov-h2">ما لا تفعله المنصة</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">ليست تشخيصًا</div><div class="ov-row-r">النتيجة فرز مبدئي مساعد، والقرار السريري يبقى للطبيب بعد الفحص المرجعي.</div></div>
+<div class="ov-row"><div class="ov-row-l">لا تُغني عن الفحوصات المرجعية</div><div class="ov-row-r">لا تُستخدم بديلًا عن OCT أو مجال الرؤية أو قياس ضغط العين أو فحص الزاوية.</div></div>
+<div class="ov-row"><div class="ov-row-l">حساسة لجودة الصورة</div><div class="ov-row-r">صورة ضبابية أو شديدة الإضاءة أو مصوّرة من شاشة تقلّل موثوقية النتيجة. الصورة المباشرة أفضل من صورة معاد تصويرها.</div></div>
+<div class="ov-row"><div class="ov-row-l">الأداء خارج بيانات التدريب</div><div class="ov-row-r">النموذج مُدرَّب ومُعاد ضبطه على مجموعة محددة من صور قاع العين المحسّنة. أداؤه على مجموعات خارجية أو أجهزة تصوير مختلفة لم يُوثَّق بعد في هذا الإصدار.</div></div>
+<div class="ov-row"><div class="ov-row-l">ليست جهازًا طبيًا معتمدًا</div><div class="ov-row-r">النسخة الحالية نموذج أولي للعرض والبحث، وليست معتمدة للاستخدام التشخيصي في الممارسة السريرية.</div></div>
+</div>
+</div>
+</div>
+""", unsafe_allow_html=True)
+
+
+def ov_page_project():
+    st.markdown("""
+<div class="ov-wrap">
+<div class="ov-hero">
+<div class="ov-eyebrow">المشروع · Project</div>
+<div class="ov-h1">المشروع والفريق</div>
+<p class="ov-lead">بدأ المشروع من سؤال عملي: لماذا تُكتشف الجلوكوما غالبًا بعد أن يكون جزء من البصر قد فُقد؟ والإجابة لم تكن «نحتاج خوارزمية أفضل» بقدر ما كانت «نحتاج أن يصل التقييم الأولي إلى اللحظة التي تكون فيها الصورة في اليد». من هنا جاء الشكل الحالي: ملف إكلينيكي، وصورة، وتقدير احتمالي، وتفسير بصري، في شاشة واحدة.</p>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الرسالة والرؤية</div>
+<div class="ov-h2">ما نعمل من أجله</div>
+<div class="ov-grid-2">
+<div class="ov-card"><h4>الرسالة</h4><p>تقليل فجوة التأخير في الكشف عن الجلوكوما عبر أداة فرز رقمية بسيطة وشفافة، تُستخدم بجانب الطبيب لا بدلًا منه، وتوضّح أساس كل نتيجة بدلًا من تقديم رقم مغلق.</p></div>
+<div class="ov-card"><h4>الرؤية</h4><p>أن يصبح التقييم الأولي لصورة قاع العين خطوة سريعة ومتاحة في العيادات والمراكز محدودة الموارد، بحيث تتحول الحالات المشتبه بها إلى مسار متخصص أسرع.</p></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">المبادئ</div>
+<div class="ov-h2">أربعة مبادئ تحكم القرارات</div>
+<div class="ov-grid-2">
+<div class="ov-card"><span class="ov-idx">01</span><h4>الشفافية قبل الدقة الظاهرة</h4><p>كل نتيجة تأتي مع خريطة تُظهر منطقة تركيز النموذج ومع توزيع ثلاثي. لا نعرض رقمًا واحدًا يبدو قاطعًا بينما هو ليس كذلك.</p></div>
+<div class="ov-card"><span class="ov-idx">02</span><h4>السلامة قبل الاستعراض</h4><p>المنصة فرز مبدئي وليست تشخيصًا. النصوص داخل المنصة تُذكّر بذلك، والرسائل تفرّق بين الاشتباه والحالة غير الحاسمة والحالة التي تميل للسليمة.</p></div>
+<div class="ov-card"><span class="ov-idx">03</span><h4>البساطة في التشغيل</h4><p>أقل عدد خطوات ممكن: ملف، صورة، نتيجة. لا إعدادات تقنية مطلوبة من الطبيب، وخيار القص التلقائي متاح لمن يريد التحكم فيه.</p></div>
+<div class="ov-card"><span class="ov-idx">04</span><h4>احترام بيانات المريض</h4><p>الصور تُعالَج داخل جلسة التشغيل نفسها، ولا تُرسل إلى خدمة خارجية. بيانات الملف الإكلينيكي تبقى في الجلسة ولا تُكتب إلى قاعدة بيانات في هذا الإصدار.</p></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">المرحلة الحالية</div>
+<div class="ov-h2">ما هو مبنيّ فعليًا الآن</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">النموذج</div><div class="ov-row-r">ResNet18 مُهيّأة لصورة واحدة، مُدرَّبة ومُعاد ضبطها على صور قاع العين المحسّنة بـ CLAHE، بأوزان محفوظة في <span class="ov-code">best_glaucoma_clahe_finetuned.pth</span>، وعتبة تشغيل 0.42.</div></div>
+<div class="ov-row"><div class="ov-row-l">خط المعالجة</div><div class="ov-row-r">قص تلقائي لمنطقة قاع العين، تحسين تباين CLAHE على قناة الإضاءة، تطبيع ImageNet، وتفسير بصري Grad-CAM، وكلها تعمل داخل المنصة.</div></div>
+<div class="ov-row"><div class="ov-row-l">الواجهة</div><div class="ov-row-r">تطبيق Streamlit متجاوب: شاشة بداية، تسجيل إكلينيكي، فحص لحظي، متابعة زمنية، وتوعية طبية، بالإضافة إلى صفحات تعريفية للمشروع.</div></div>
+<div class="ov-row"><div class="ov-row-l">ما لم يكتمل بعد</div><div class="ov-row-r">التقييم السريري مع أطباء عيون، والتحقق على مجموعة بيانات خارجية أكبر، وتوثيق مقاييس دقة منشورة.</div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الفريق</div>
+<div class="ov-h2">كيف يتوزع العمل</div>
+<div class="ov-grid-2">
+<div class="ov-card"><h4>البحث الطبي والمحتوى</h4><p>جمع الحقائق المرجعية عن الجلوكوما، وصياغة محتوى التوعية، ومراجعة دقة المصطلحات والأرقام المذكورة في المنصة.</p></div>
+<div class="ov-card"><h4>النموذج والتقييم</h4><p>تدريب ResNet18 وإعادة ضبطه على الصور المحسّنة، وتحديد العتبة من مرحلة التحقق، وتوثيق نتائج التجارب.</p></div>
+<div class="ov-card"><h4>التطوير والواجهة</h4><p>بناء تطبيق Streamlit، وربط خط المعالجة، وتنظيم الصفحات وتجربة الاستخدام على الشاشات المختلفة.</p></div>
+<div class="ov-card"><h4>التوثيق والعرض</h4><p>إعداد التقرير العلمي والبوستر وشرح خط المعالجة، وتجهيز المادة التي تُقدَّم للمراجعة الأكاديمية.</p></div>
+</div>
+<div class="ov-note">أسماء أعضاء الفريق وبيانات التواصل الرسمي تُضاف عند النشر النهائي. لم تُكتب هنا أسماء أو بريد تواصل لتجنّب أي معلومة غير مؤكدة.</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">التقنيات</div>
+<div class="ov-h2">ما بُني به المشروع</div>
+<div class="ov-tags">
+<span class="ov-tag">Streamlit</span>
+<span class="ov-tag">PyTorch</span>
+<span class="ov-tag">torchvision · ResNet18</span>
+<span class="ov-tag">OpenCV</span>
+<span class="ov-tag">NumPy</span>
+<span class="ov-tag">Pillow</span>
+<span class="ov-tag">Grad-CAM</span>
+<span class="ov-tag">CLAHE</span>
+</div>
+</div>
+</div>
+""", unsafe_allow_html=True)
+
+
+def ov_page_research():
+    st.markdown("""
+<div class="ov-wrap">
+<div class="ov-hero">
+<div class="ov-eyebrow">البحث · Research &amp; Roadmap</div>
+<div class="ov-h1">الأبحاث وخريطة الطريق</div>
+<p class="ov-lead">المشروع مبني على أسئلة محددة قابلة للفحص، لا على «استخدام الذكاء الاصطناعي في الطب» كعنوان عام. كل سؤال من الأسئلة التالية ارتبط بقرار تقني داخل المنصة، وكل مرحلة في خريطة الطريق تحدد ما تبقّى قبل أي استخدام سريري.</p>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الأسئلة البحثية</div>
+<div class="ov-h2">أربعة أسئلة تقود التطوير</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">1. هل يحسّن CLAHE التمييز؟</div><div class="ov-row-r">هل يؤدي تحسين التباين الموضعي على قناة الإضاءة فقط إلى تحسين قدرة النموذج على التمييز في صور قاع العين منخفضة الجودة أو الملتقطة بكاميرا هاتف؟ ولهذا دُرِّب النموذج وأُعيد ضبطه على صور محسّنة بـ CLAHE تحديدًا.</div></div>
+<div class="ov-row"><div class="ov-row-l">2. هل ينظر النموذج في المكان الصحيح؟</div><div class="ov-row-r">هل تركيز Grad-CAM يقع فعليًا على منطقة قاع العين والقرص البصري، أم على حواف الصورة أو الانعكاسات؟ هذه هي وظيفة الخريطة الحرارية: كشف الاعتماد على إشارات غير طبية.</div></div>
+<div class="ov-row"><div class="ov-row-l">3. هل يقلل التوزيع الثلاثي الثقة الزائفة؟</div><div class="ov-row-r">هل عرض «مراجعة / أسباب أخرى» بجانب النسبتين يمنع قراءة الحالة الحدّية كقرار قاطع؟ الفكرة أن غياب الحسم معلومة سريرية، لا فراغ يجب ملؤه برقم.</div></div>
+<div class="ov-row"><div class="ov-row-l">4. هل تضيف المقارنة الزمنية قيمة؟</div><div class="ov-row-r">هل مقارنة صورتين (سابقة وأحدث) بعد القص وCLAHE تساعد الطبيب على ملاحظة التغيّر بدل الاعتماد على صورة واحدة معزولة؟</div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">خريطة الطريق</div>
+<div class="ov-h2">ست مراحل، وما أُنجز منها</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">1 · خط المعالجة</div><div class="ov-row-r">بناء القص التلقائي وتحسين التباين والتحضير للإدخال. <b>مُنجز.</b></div></div>
+<div class="ov-row"><div class="ov-row-l">2 · النموذج والعتبة</div><div class="ov-row-r">تدريب ResNet18 وإعادة ضبطه على الصور المحسّنة، وتحديد العتبة 0.42 من مرحلة التحقق. <b>مُنجز.</b></div></div>
+<div class="ov-row"><div class="ov-row-l">3 · التفسير البصري</div><div class="ov-row-r">دمج Grad-CAM والتوزيع الثلاثي والمتابعة الزمنية داخل الواجهة. <b>مُنجز.</b></div></div>
+<div class="ov-row"><div class="ov-row-l">4 · تقييم سريري</div><div class="ov-row-r">مراجعة النتائج مع أطباء عيون، وقياس مدى اتفاق التقييم الآلي مع القراءة المتخصصة على حالات حقيقية. <b>قادم.</b></div></div>
+<div class="ov-row"><div class="ov-row-l">5 · تحقق خارجي</div><div class="ov-row-r">اختبار على مجموعة بيانات مستقلة وأجهزة تصوير مختلفة، ونشر مقاييس دقة قابلة للمقارنة. <b>قادم.</b></div></div>
+<div class="ov-row"><div class="ov-row-l">6 · النشر والاعتماد</div><div class="ov-row-r">متطلبات الجهاز الطبي، وحماية البيانات، والموافقات الأخلاقية قبل أي استخدام خارج نطاق البحث. <b>قادم.</b></div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">الخصوصية والأخلاقيات</div>
+<div class="ov-h2">قواعد التعامل مع بيانات المرضى</div>
+<div class="ov-rows">
+<div class="ov-row"><div class="ov-row-l">المعالجة داخل الجلسة</div><div class="ov-row-r">الصور تُعالَج في نفس جلسة التشغيل ولا تُرسل إلى خدمة خارجية، والبيانات المدخلة تبقى في الجلسة ولا تُكتب إلى قاعدة بيانات في هذا الإصدار.</div></div>
+<div class="ov-row"><div class="ov-row-l">الموافقة قبل الاستخدام البحثي</div><div class="ov-row-r">أي استخدام لصور المرضى في تدريب إضافي أو نشر بحثي يحتاج موافقة مستنيرة وإخفاء هوية مسبق.</div></div>
+<div class="ov-row"><div class="ov-row-l">الشفافية في الحدود</div><div class="ov-row-r">المنصة تعلن أنها نموذج أولي، وأن أداءها خارج بيانات التدريب لم يُوثَّق بعد، بدلًا من عرض أرقام دقة غير متحققة.</div></div>
+<div class="ov-row"><div class="ov-row-l">عدم إحلال القرار الطبي</div><div class="ov-row-r">لا تُستخدم مخرجات المنصة كقرار نهائي، ولا تُبلَّغ للمريض كتشخيص، ولا تُستبدل بها الفحوصات المرجعية.</div></div>
+</div>
+</div>
+
+<div class="ov-sec">
+<div class="ov-kicker">المراجع</div>
+<div class="ov-h2">المصادر العلمية المعتمدة</div>
+<ol class="ov-refs">
+<li>Tham YC, Li X, Wong TY, Quigley HA, Aung T, Cheng CY. Global prevalence of glaucoma and projections of glaucoma burden through 2040: a systematic review and meta-analysis. <i>Ophthalmology</i>. 2014;121(11):2081-2090.</li>
+<li>Quigley HA, Broman AT. The number of people with glaucoma worldwide in 2010 and 2020. <i>British Journal of Ophthalmology</i>. 2006;90(3):262-267.</li>
+<li>World Health Organization. Blindness and vision impairment: fact sheet.</li>
+<li>He K, Zhang X, Ren S, Sun J. Deep Residual Learning for Image Recognition. <i>CVPR</i>. 2016.</li>
+<li>Selvaraju RR, Cogswell M, Das A, Vedantam R, Parikh D, Batra D. Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization. <i>ICCV</i>. 2017.</li>
+<li>Zuiderveld K. Contrast Limited Adaptive Histogram Equalization. <i>Graphics Gems IV</i>. 1994.</li>
+</ol>
+<div class="ov-note">الأرقام المذكورة في المنصة (نحو 76–80 مليون مصاب حاليًا، و111.8 مليون بحلول 2040، ونسبة الحالات غير المشخّصة) منسوبة إلى المصادر أعلاه. أما تقدير نحو 2 مليون حالة في مصر فهو تقدير إقليمي استرشادي، وليس إحصاءً رسميًا.</div>
+</div>
+</div>
+""", unsafe_allow_html=True)
+
+
+def ov_page_faq():
+    st.markdown("""
+<div class="ov-wrap">
+<div class="ov-hero">
+<div class="ov-eyebrow">الأسئلة الشائعة · FAQ</div>
+<div class="ov-h1">أسئلة شائعة</div>
+<p class="ov-lead">أكثر الأسئلة التي تُطرح عن المنصة: ماذا تفعل بالضبط، وماذا لا تفعل، وكيف تُقرأ نتيجتها. الإجابات مكتوبة بنفس الحدود المعلنة داخل التطبيق، بدون تهويل وبدون تطمين زائد.</p>
+</div>
+</div>
+""", unsafe_allow_html=True)
+
+    _faq = [
+        (
+            "هل المنصة تشخّص الجلوكوما؟",
+            "لا. المنصة أداة فرز مبدئي تعطي تقديرًا احتماليًا بناءً على صورة قاع العين، مع تفسير بصري يوضح أين نظر النموذج. التشخيص يتم بفحص طبيب عيون مع الفحوصات المرجعية. الرسائل داخل التطبيق تفرّق بين «اشتباه» و«حالة تحتاج مراجعة» و«حالة تميل للسليمة».",
+        ),
+        (
+            "مين المفروض يستخدمها؟",
+            "الأطباء ومقدمو الرعاية الصحية في سياق الفرز والمراجعة. هي ليست أداة تشخيص ذاتي للأفراد، لأن قراءة النتيجة تحتاج سياقًا إكلينيكيًا: العمر، والتاريخ العائلي، والسكري، وضغط العين، وفحص القرص البصري.",
+        ),
+        (
+            "إيه نوع الصورة المطلوبة؟",
+            "صورة قاع عين بصيغة JPG أو PNG. الأفضل صورة مباشرة واضحة، بتركيز جيد وإضاءة متوازنة، بدون انعكاسات قوية على العدسة. الصور المأخوذة من شاشة أو من صورة مطبوعة تقلّل دقة التقييم.",
+        ),
+        (
+            "إيه معنى النسب الثلاثة المعروضة؟",
+            "النسبة الأولى هي حصة احتمال الجلوكوما، والثانية حصة الحالة السليمة، والثالثة مؤشر «عدم الحسم / مراجعة أو أسباب أخرى». المؤشر الثالث يرتفع كلما اقترب الاحتمال الخام من المنتصف، أي كلما كانت الحالة أقل حسمًا، وهذا مقصود حتى لا تُقرأ الحالة الحدّية كقرار قاطع.",
+        ),
+        (
+            "إيه معنى العتبة 0.42؟",
+            "إذا كان الاحتمال الخام أكبر من أو يساوي 0.42، تُصنَّف الحالة كاشتباه جلوكوما وتظهر رسالة تنبيه. العتبة لم تُؤخذ 0.5 افتراضيًا، بل اعتُمدت من مرحلة التحقق لتوازن بين تفويت الحالات والتنبيهات الكاذبة في سياق الفرز.",
+        ),
+        (
+            "ليه النتيجة طلعت «مراجعة» بدل «سليم» أو «مريض»؟",
+            "لأن الاحتمال الخام كان قريبًا من المنتصف، فرفع المنطق وزن عدم الحسم. هذه ليست رسالة خطأ، بل إشارة إلى أن الصورة أو الحالة لا تسمح بقرار واضح آليًا، وأن المراجعة المتخصصة هي الخطوة الصحيحة.",
+        ),
+        (
+            "هل تُغني عن OCT أو مجال الرؤية أو قياس ضغط العين؟",
+            "لا، ولا تُستخدم بديلًا عنها. المنصة تعمل على صورة قاع العين فقط، بينما تأكيد التشخيص ومتابعته يعتمدان على OCT ومجال الرؤية وضغط العين وفحص زاوية العين. دور المنصة هو تقصير المسافة إلى هذه الفحوصات، لا استبدالها.",
+        ),
+        (
+            "الصور بتتخزن أو بتتبعت لحد؟",
+            "الصور تُعالَج داخل جلسة التشغيل نفسها، ولا تُرسل إلى خدمة خارجية، ولا تُكتب إلى قاعدة بيانات في هذا الإصدار. أي استخدام بحثي لاحق للصور يحتاج موافقة مستنيرة وإخفاء هوية مسبق.",
+        ),
+        (
+            "ينفع أستخدمها على الموبايل أو التابلت؟",
+            "نعم، الواجهة مبنية على Streamlit ومتجاوبة مع أحجام الشاشات المختلفة. لكن دقة الصورة الملتقطة بكاميرا الهاتف، لا حجم الشاشة، هي ما يحدد جودة التقييم.",
+        ),
+        (
+            "إيه أداء النموذج بالأرقام؟",
+            "لم تُنشر أرقام دقة (Accuracy / Sensitivity / Specificity) لهذا الإصدار. ما هو موثّق هو نتائج تجارب تشغيلية على عدد محدود من الصور، وهي ليست مقاييس دقة. التحقق على مجموعة اختبار مستقلة وأكبر مرحلة قادمة في خريطة الطريق.",
+        ),
+    ]
+
+    for _q, _a in _faq:
+        with st.expander(_q):
+            st.write(_a)
+
+    st.markdown(
+        "<div class='ov-wrap'><div class='ov-note'>لو سؤالك مش موجود هنا، أو لاحظت حاجة في النتيجة مش واضحة، اكتبها في تقرير المشروع، والأسئلة المتكررة بتتضاف للصفحة دي.</div></div>",
+        unsafe_allow_html=True,
+    )
+# التنقل والواجهة
 # -------------------------------------------------------------
-# الصفحة الرئيسية (Home)
-# -------------------------------------------------------------
-if st.session_state.page == 'home':
-    st.markdown("""
-<div class="hero">
-<div class="hero-eyebrow">OROSVISION AI · TRANSLATIONAL CLINICAL SCREENING</div>
-<h1>رؤيةٌ تسبق الظلام</h1>
-<p>منصة تجريبية للكشف المبكر عن الجلوكوما: عدسة خارجية تحوّل كاميرا الهاتف إلى نافذة على قاع العين، ومحرك ذكاء اصطناعي تفسيري يشرح سبب كل نتيجة، ومتابعة زمنية ترصد التغيّر قبل أن يصبح فقدانًا.</p>
-<div class="hero-tags"><span>📷 فحص بكاميرا الهاتف</span><span>🧠 ذكاء اصطناعي تفسيري</span><span>📈 متابعة زمنية</span><span>🎓 مشروع بحثي طلابي</span></div>
-</div>
-""", unsafe_allow_html=True)
+if "page" not in st.session_state:
+    st.session_state.page = "splash"
 
-    hc1, hc2, hc3 = st.columns([1.1, 1.3, 1.6])
-    with hc1:
-        if st.button("🔍 ابدأ الفحص الذكي", use_container_width=True, type="primary", key="home_go_screen"):
-            st.session_state.page = 'screening'
-    with hc2:
-        if st.button("👁️ اعرف أكتر عن الجلوكوما", use_container_width=True, key="home_go_glaucoma"):
-            st.session_state.page = 'glaucoma'
+if st.session_state.page == "splash":
+    st.markdown("<br>", unsafe_allow_html=True)
+    render_centered_square_logo(size_px=240)
+    st.markdown("<h1 class='med-blue-heading' style='margin-top: 6px;'>OrosVision AI</h1>", unsafe_allow_html=True)
+    st.markdown("<h3 class='med-blue-heading'>رُؤيةٌ تَستَبِقُ الظَّلام</h3>", unsafe_allow_html=True)
+    st.markdown("<p class='med-blue-sub'>منصة الذكاء الاصطناعي التفسيري للفحص المبكر للجلوكوما</p>", unsafe_allow_html=True)
 
-    st.markdown("<div class='hr'></div>", unsafe_allow_html=True)
-    st.markdown("<h2 style='margin-bottom: 6px;'>الجلوكوما في أرقام</h2><div class='muted' style='margin-bottom: 18px;'>أرقام عالمية توضّح حجم المشكلة اللي المنصة بتحاول تساهم في حلّها.</div>", unsafe_allow_html=True)
+    _, col2, _ = st.columns([1.2, 1, 1.2])
+    with col2:
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("الدخول إلى المنصة الطبية", use_container_width=True):
+            st.session_state.page = "intake"
+            st.rerun()
 
-    st.markdown("""
-<div class="grid grid-4">
-<div class="stat"><div class="stat-num">76M</div><div class="stat-lab">شخص حول العالم كانوا مصابين بالجلوكوما سنة 2020</div><div class="stat-src">تقدير: Tham et al., Ophthalmology 2014</div></div>
-<div class="stat"><div class="stat-num">112M</div><div class="stat-lab">العدد المتوقع للمصابين بحلول سنة 2040</div><div class="stat-src">تقدير: Tham et al., Ophthalmology 2014</div></div>
-<div class="stat"><div class="stat-num">0</div><div class="stat-lab">أعراض واضحة في المراحل المبكرة من الجلوكوما مفتوحة الزاوية</div><div class="stat-src">المرض بيتقدّم من غير ألم</div></div>
-<div class="stat"><div class="stat-num">90%</div><div class="stat-lab">من الحالات في بعض البلدان النامية تبقى غير مشخّصة</div><div class="stat-src">تقديرات: Quigley &amp; Broman, BJO 2006</div></div>
-</div>
-""", unsafe_allow_html=True)
+        st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+        if st.button("تعرّف على المشروع أولًا", use_container_width=True, key="ov_splash_about"):
+            st.session_state.page = "home"
+            st.rerun()
+        st.markdown("<p style='text-align:center;font-size:12.5px;color:#64748b;margin-top:10px;'>نسخة أولية للعرض والبحث، وليست تشخيصًا طبيًا.</p>", unsafe_allow_html=True)
+    st.stop()
 
-    st.markdown("<h2 style='margin-bottom: 6px;'>ليه المشكلة دي صعبة؟</h2><div class='muted' style='margin-bottom: 18px;'>ثلاث أسباب تخلي الجلوكوما من أخطر أمراض العيون وأصعبها في الاكتشاف.</div>", unsafe_allow_html=True)
+render_centered_square_logo(size_px=135)
+st.markdown("<h2 class='med-blue-heading' style='margin-bottom: 2px;'>OrosVision AI: Clinical Intelligence Platform</h2>", unsafe_allow_html=True)
+st.markdown("<p class='med-blue-sub' style='font-size: 16px; margin-bottom: 16px;'>رُؤيةٌ تَستَبِقُ الظَّلام</p>", unsafe_allow_html=True)
 
-    st.markdown("""
-<div class="grid grid-3">
-<div class="tile"><div class="ico">🔇</div><h3>مرض صامت</h3><div class="muted">الجلوكوما مفتوحة الزاوية، وهي الأكثر شيوعًا، بتتقدّم من غير ألم ومن غير علامة واضحة. أول حاجة يلاحظها المريض عادةً هي فقدان في مجال الرؤية المحيطي، وده بيحصل بعد ما جزء كبير من الألياف العصبية يكون ضاع فعلًا.</div></div>
-<div class="tile"><div class="ico">🏥</div><h3>التشخيص محتاج أدوات</h3><div class="muted">تقييم القرص البصري، وقياس ضغط العين، وتصوير العصب البصري (OCT)، واختبار المجال البصري. أدوات وأجهزة مش متاحة في كل وحدة رعاية صحية أولية، وخصوصًا في المناطق الريفية.</div></div>
-<div class="tile"><div class="ico">⏳</div><h3>الضرر لا رجعة فيه</h3><div class="muted">الألياف العصبية اللي بتتضرر مش بترجع تاني. العلاج المتاح بيوقف التدهور ويحافظ على الباقي، لكنه مش بيرجّع اللي اتضاع. عشان كده الوقت هو الفرق الحقيقي.</div></div>
-</div>
-""", unsafe_allow_html=True)
+_ov_active = st.session_state.page
+st.markdown(
+    "<style>.st-key-ov_nav_" + _ov_active + " button {"
+    "background: #1d4ed8 !important;"
+    "border-color: #1d4ed8 !important;"
+    "color: #ffffff !important;"
+    "box-shadow: 0 6px 16px rgba(29, 78, 216, 0.22) !important;"
+    "}</style>",
+    unsafe_allow_html=True,
+)
+_ov_cols = st.columns(6)
+for _ov_col, (_ov_key, _ov_label) in zip(_ov_cols, OV_NAV_PAGES):
+    with _ov_col:
+        if st.button(_ov_label, key="ov_nav_" + _ov_key, use_container_width=True):
+            st.session_state.page = _ov_key
 
-    st.markdown("<h2 style='margin-bottom: 6px;'>فكرة OrosVision في أربع خطوات</h2><div class='muted' style='margin-bottom: 18px;'>المنصة بتقف على أربع ركائز، كل واحدة منها قابلة للتطوير والتحقق بشكل منفصل.</div>", unsafe_allow_html=True)
+nav1, nav2, nav3, nav4 = st.columns(4)
+with nav1:
+    if st.button("١ـ بيانات المريض 📝", use_container_width=True):
+        st.session_state.page = "intake"
+with nav2:
+    if st.button("٢ـ الفحص الذكي (AI)", use_container_width=True):
+        st.session_state.page = "screening"
+with nav3:
+    if st.button("٣ـ المتابعة الزمنية 📈", use_container_width=True):
+        st.session_state.page = "temporal"
+with nav4:
+    if st.button("٤ـ التوعية الطبية 🔅", use_container_width=True):
+        st.session_state.page = "awareness"
 
-    st.markdown("""
-<div class="grid grid-4">
-<div class="tile"><div class="ico">🔬</div><h3>عدسة خارجية</h3><div class="muted">عدسة بسيطة على كاميرا الهاتف تجمّع الضوء وتضيء قاع العين، بدل أجهزة تصوير متخصصة غالية.</div></div>
-<div class="tile"><div class="ico">🧠</div><h3>محرك تحليل</h3><div class="muted">يجمع صورة قاع العين مع التاريخ الإكلينيكي للمريض (زي السكري) في مؤشرات قابلة للقراءة.</div></div>
-<div class="tile"><div class="ico">🗺️</div><h3>خريطة تفسير</h3><div class="muted">خريطة حرارية من نوع Grad-CAM توضّح المناطق اللي ركّز عليها النموذج، بدل رقم من غير تفسير.</div></div>
-<div class="tile"><div class="ico">📈</div><h3>متابعة زمنية</h3><div class="muted">مقارنة فحص قديم بفحص حديث لرصد اتجاه التغيّر، بدل قراءة كل صورة لوحدها.</div></div>
-</div>
-""", unsafe_allow_html=True)
+st.markdown("---")
 
-    st.markdown("<h2 style='margin-bottom: 14px;'>إزاي تبدأ في دقيقة</h2>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="step"><div class="step-num">1</div><div class="step-body"><div class="step-title">سجّل بيانات المريض</div><div class="step-text">الاسم أو كود الملف، العمر، والجنس، مع التاريخ المرضي: السكري، ضغط الدم، والتاريخ العائلي للجلوكوما. البيانات دي بتغيّر طريقة قراءة النتيجة، لأن مريض السكري مثلًا بيحتاج تركيز أكبر على التغيّرات الوعائية.</div></div></div>
-<div class="step"><div class="step-num">2</div><div class="step-body"><div class="step-title">ارفع صورة قاع العين</div><div class="step-text">صورة واضحة للقرص البصري، من كاميرا الهاتف مع العدسة الخارجية. جودة الصورة هي أهم عامل في أي تحليل، ولو الصورة مش واضحة الأفضل إعادة التصوير.</div></div></div>
-<div class="step"><div class="step-num">3</div><div class="step-body"><div class="step-title">اقرأ النتيجة والتفسير</div><div class="step-text">المؤشرات الثلاثة (سليم / جلوكوما / أمراض شبكية أخرى) مع الخريطة الحرارية اللي بتوضّح مصدر القرار، وبعدها تقرير المتتابعة الزمنية لو فيه فحص قديم للمقارنة.</div></div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>مين بيستفيد من المنصة؟</h2><div class='muted' style='margin-bottom: 18px;'>المنصة مش بديل عن طبيب العيون، لكنها أداة فرز أولي توفّر وقت ومجهود في الأماكن اللي الأجهزة فيها قليلة.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-3">
-<div class="tile"><div class="ico">🩺</div><h3>وحدات الرعاية الأولية</h3><div class="muted">فرز سريع للحالات اللي محتاجة تحويل لطبيب عيون، وتقليل الحالات اللي بتتأخر بسبب نقص الأجهزة أو ازدحام العيادات.</div></div>
-<div class="tile"><div class="ico">🚐</div><h3>حملات الفحص الميداني</h3><div class="muted">قوافل طبية في القرى والمناطق النائية، بتشتغل بكاميرا هاتف ولابتوب بدل أجهزة تصوير كاملة.</div></div>
-<div class="tile"><div class="ico">📅</div><h3>المتابعة بين الزيارات</h3><div class="muted">رصد اتجاه التغيّر بين فحص وآخر، عشان المريض ما يستناش الزيارة السنوية عشان يعرف حالته بتتحسن ولا بتتدهور.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="quote"><div>«النور هو أغلى ما يمتلكه الإنسان لرؤية أحبابه وجمال هذا العالم، والجلوكوما تُعرف باللص الصامت للبصر لأنها تسرق النور تدريجيًا وبدون ألم. المنصة دي محاولة لتحويل الكشف المبكر من رفاهية إلى خطوة بسيطة.»</div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="disc"><div>⚠️ <b>تنبيه مهم:</b> OrosVision AI نموذج أولي بحثي (Prototype) لأغراض العرض والبحث، ومش جهاز طبي معتمد. النتائج المعروضة توضيحية ومش تشخيص، ومش بديل عن فحص طبيب العيون المتخصص.</div></div>
-""", unsafe_allow_html=True)
-
-    fc1, fc2 = st.columns(2)
-    with fc1:
-        if st.button("⚙️ شوف المنصة بتشتغل إزاي", use_container_width=True, key="home_go_how"):
-            st.session_state.page = 'how'
-    with fc2:
-        if st.button("📝 ابدأ بتسجيل مريض", use_container_width=True, key="home_go_intake"):
-            st.session_state.page = 'intake'
-
-# -------------------------------------------------------------
-# صفحة التوعية العلمية عن الجلوكوما (About Glaucoma)
-# -------------------------------------------------------------
-elif st.session_state.page == 'glaucoma':
-    st.markdown("<h2 style='margin-bottom: 6px;'>👁️ الجلوكوما: اللص الصامت للبصر</h2><div class='muted' style='margin-bottom: 18px;'>صفحة تعريفية مبسّطة عن المرض، وأنواعه، وعوامله، وإزاي بيتم تشخيصه وعلاجه.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="banner"><div>ℹ️ الصفحة دي محتوى تعريفي عام، مش استشارة طبية. لو عندك أي عرض أو شك في إصابتك، لازم تكشف عند طبيب عيون.</div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-2">
-<div class="tile"><div class="ico">🧬</div><h3>إيه هي الجلوكوما؟</h3><div class="muted">الجلوكوما مش مرض واحد، لكنها مجموعة أمراض بتصيب العصب البصري، وهو الحبل العصبي اللي بينقل الصورة من الشبكية للمخ. في أغلب الحالات بترتبط بارتفاع ضغط العين، لكن ممكن تحصل وضغط العين في معدله الطبيعي. الخلايا العصبية في العصب البصري بتموت تدريجيًا، والضرر ده ما بيرجعش تاني.</div></div>
-<div class="tile"><div class="ico">📉</div><h3>إزاي بتسرق البصر؟</h3><div class="muted">الفقدان بيبدأ من أطراف مجال الرؤية، والمخ بيكمّل الصورة الناقصة فالمريض ما بيحسّش بيه. مع الوقت بيضيق المجال لحد ما يبقى زي النظر من خلال أنبوب (tunnel vision)، وفي الحالات المتقدمة بيوصل لفقدان البصر الكامل. عشان كده الفحص الدوري أهم من انتظار الأعراض.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>أنواع الجلوكوما</h2><div class='muted' style='margin-bottom: 18px;'>كل نوع له سرعة تدهور وطريقة علاج مختلفة.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-2">
-<div class="tile"><div class="ico">🕊️</div><h3>مفتوحة الزاوية (Open-angle)</h3><div class="muted">الأكثر شيوعًا، وبتتقدّم ببطء وبدون ألم أو أعراض واضحة في البداية. بتكتشف غالبًا في فحص عشوائي أو بعد ما يكون المجال البصري اتأثر.</div></div>
-<div class="tile"><div class="ico">🚨</div><h3>مغلقة الزاوية (Angle-closure)</h3><div class="muted">حالة طارئة: ضغط العين بيرتفع بسرعة، مع ألم شديد، احمرار، هالات حول الأضواء، وغثيان. محتاجة تدخل فوري لأنها ممكن تسرق البصر في ساعات.</div></div>
-<div class="tile"><div class="ico">🫧</div><h3>الجلوكوما طبيعية الضغط</h3><div class="muted">تلف في العصب البصري رغم إن ضغط العين في المعدل الطبيعي. سببها غالبًا ضعف في تدفق الدم للعصب أو حساسية أعلى للألياف العصبية.</div></div>
-<div class="tile"><div class="ico">🔗</div><h3>الجلوكوما الثانوية</h3><div class="muted">بتنتج عن سبب معروف: التهاب داخل العين، استخدام كورتيزون لفترة طويلة، سكري، انسداد في الأوعية الدموية، أو إصابة سابقة في العين.</div></div>
-<div class="tile"><div class="ico">👶</div><h3>الجلوكوما الخلقية</h3><div class="muted">نادرة، بتظهر في الرضع والأطفال: عين كبيرة الحجم، دمع مستمر، وحساسية شديدة للضوء. محتاجة تقييم طبي مبكر.</div></div>
-<div class="tile"><div class="ico">🧪</div><h3>أنواع أخرى</h3><div class="muted">زي الجلوكوما المصاحبة لالتهاب القزحية، أو الناتجة عن أورام أو عمليات سابقة في العين. كل حالة بتتقيّم على حدة.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>عوامل الخطورة</h2><div class='muted' style='margin-bottom: 18px;'>وجود عامل خطورة مش معناه إصابة مؤكدة، لكنه سبب كافٍ لمتابعة دورية.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-3">
-<div class="tile"><div class="ico">🎂</div><h3>العمر فوق 40</h3><div class="muted">احتمال الإصابة بيرتفع مع كل عقد من العمر، وبيزيد بشكل واضح بعد الستين.</div></div>
-<div class="tile"><div class="ico">👨‍👩‍👧</div><h3>تاريخ عائلي</h3><div class="muted">وجود إصابة في الأب أو الأم أو الأخوات من أقوى عوامل الخطورة، وبيستدعي فحص مبكر.</div></div>
-<div class="tile"><div class="ico">🩸</div><h3>السكري</h3><div class="muted">بيأثر على الأوعية الدموية الصغيرة، وبيزيد خطر الجلوكوما والمضاعفات الشبكية مع بعض.</div></div>
-<div class="tile"><div class="ico">💓</div><h3>ارتفاع ضغط الدم</h3><div class="muted">بيرتبط بتغيّرات في تدفق الدم للعصب البصري، وخصوصًا لو مش منتظم على العلاج.</div></div>
-<div class="tile"><div class="ico">👓</div><h3>قصر النظر الشديد</h3><div class="muted">العين الطويلة بتغيّر شكل القرص البصري، وبتصعّب التقييم وبتزيد الخطورة.</div></div>
-<div class="tile"><div class="ico">💊</div><h3>الكورتيزون</h3><div class="muted">استخدام قطرات أو أقراص الكورتيزون لفترة طويلة ممكن يرفع ضغط العين بشكل ملحوظ.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>الأعراض: من الصمت إلى الطوارئ</h2><div class='muted' style='margin-bottom: 18px;'>أهم حاجة تعرفها: في المراحل المبكرة غالبًا مفيش أعراض خالص.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-3">
-<div class="tile"><div class="ico">😐</div><h3>مرحلة مبكرة</h3><div class="muted">مفيش أعراض. المريض شايف كويس، والفحص بس هو اللي بيكشف التغيّرات في القرص البصري أو ضغط العين.</div></div>
-<div class="tile"><div class="ico">🌘</div><h3>مرحلة متقدمة</h3><div class="muted">فقدان في الرؤية المحيطية، صعوبة في الرؤية الليلية، بقع عمياء، وضيق في مجال الرؤية تدريجيًا.</div></div>
-<div class="tile"><div class="ico">🚨</div><h3>نوبة حادة</h3><div class="muted">ألم شديد في العين أو الجبهة، احمرار، عين صلبة، هالات حول الأضواء، غثيان وقيء، وفقدان بصر سريع. حالة طوارئ.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 14px;'>إزاي بيتم التشخيص؟</h2>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="step"><div class="step-num">1</div><div class="step-body"><div class="step-title">قياس ضغط العين</div><div class="step-text">الفحص الأساسي، لكنه لوحده مش كافي: فيه حالات بتحصل وضغط العين في معدله الطبيعي، وفيه حالات ضغطها مرتفع من غير تلف في العصب.</div></div></div>
-<div class="step"><div class="step-num">2</div><div class="step-body"><div class="step-title">فحص زاوية العين (Gonioscopy)</div><div class="step-text">بيحدد نوع الجلوكوما: مفتوحة ولا مغلقة الزاوية، وده اللي بيحدد خطة العلاج.</div></div></div>
-<div class="step"><div class="step-num">3</div><div class="step-body"><div class="step-title">فحص القرص البصري وقاع العين</div><div class="step-text">تقييم شكل القرص البصري ونسبة التجويف للقرص (Cup-to-Disc Ratio)، وسماكة الألياف العصبية.</div></div></div>
-<div class="step"><div class="step-num">4</div><div class="step-body"><div class="step-title">التصوير المقطعي للعصب البصري (OCT)</div><div class="step-text">قياس دقيق لسماكة طبقة الألياف العصبية الشبكية، وبيقدر يكتشف التغيّر قبل ما يظهر في المجال البصري.</div></div></div>
-<div class="step"><div class="step-num">5</div><div class="step-body"><div class="step-title">اختبار المجال البصري</div><div class="step-text">رسم خريطة كاملة لمجال الرؤية، ومتابعته على فترات هي الطريقة الأساسية لمعرفة هل المرض مستقر ولا بيتدهور.</div></div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>العلاج: السيطرة مش الشفاء</h2><div class='muted' style='margin-bottom: 18px;'>الجلوكوما مش بتتحسن، لكن في أغلب الحالات ممكن نوقف تدهورها.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-4">
-<div class="tile"><div class="ico">💧</div><h3>قطرات العين</h3><div class="muted">الخط الأول في أغلب الحالات: بتقلل إنتاج السائل أو بتزود تصريفه، وبتحتاج انتظام يومي.</div></div>
-<div class="tile"><div class="ico">🔦</div><h3>الليزر</h3><div class="muted">إجراء بسيط بيحسّن تصريف السائل أو بيفتح زاوية مسدودة، وبيقلل الاعتماد على القطرات.</div></div>
-<div class="tile"><div class="ico">🏥</div><h3>الجراحة</h3><div class="muted">لما القطرات والليزر ما يكفوش: عملية بتعمل مسار جديد لتصريف السائل.</div></div>
-<div class="tile"><div class="ico">🗓️</div><h3>المتابعة</h3><div class="muted">أهم جزء في الخطة: قياس الضغط وفحص العصب بانتظام، حتى لو النظر حاسس إنه كويس.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="disc"><div>🚑 <b>لو ظهر عندك ألم شديد في العين أو الجبهة، احمرار، هالات حول الأضواء، غثيان، أو فقدان مفاجئ في النظر، اذهب لطوارئ العيون فورًا.</b> دي أعراض نوبة جلوكوما حادة، وكل ساعة بتفرق.</div></div>
-""", unsafe_allow_html=True)
-
-    gc1, gc2 = st.columns(2)
-    with gc1:
-        if st.button("🔍 جرّب الفحص الذكي", use_container_width=True, type="primary", key="gla_go_screen"):
-            st.session_state.page = 'screening'
-    with gc2:
-        if st.button("❓ أسئلة شائعة عن المنصة", use_container_width=True, key="gla_go_faq"):
-            st.session_state.page = 'faq'
-
-# -------------------------------------------------------------
-# صفحة: إزاي المنصة بتشتغل (How it works)
-# -------------------------------------------------------------
-elif st.session_state.page == 'how':
-    st.markdown("<h2 style='margin-bottom: 6px;'>⚙️ إزاي OrosVision بيشتغل؟</h2><div class='muted' style='margin-bottom: 18px;'>من صورة على كاميرا الهاتف لحد نتيجة مفهومة ومعاها تفسير، خطوة بخطوة.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="banner"><div>🧪 الوصف ده بيشرح تصميم المسار (Pipeline). النسخة الحالية نموذج أولي بحثي، والمراحل اللي فيها نماذج مدرَّبة موضّحة في صفحة الأبحاث وخريطة الطريق.</div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="step"><div class="step-num">1</div><div class="step-body"><div class="step-title">البيانات الإكلينيكية</div><div class="step-text">المريض أو الفريق الطبي بيسجّل العمر، والجنس، والتاريخ المرضي: السكري، ضغط الدم، والتاريخ العائلي للجلوكوما، والأدوية الحالية. البيانات دي مش تفاصيل إضافية، هي جزء من القرار: مريض السكري بيتقرأ له التغيّرات الوعائية بشكل مختلف.</div></div></div>
-<div class="step"><div class="step-num">2</div><div class="step-body"><div class="step-title">التصوير بالعدسة الخارجية</div><div class="step-text">عدسة بسيطة بتتثبّت على كاميرا الهاتف، بتجمّع الضوء وبتوجّهه لقاع العين عشان يظهر القرص البصري والمنطقة المحيطة بيه بوضوح كافٍ للتحليل.</div></div></div>
-<div class="step"><div class="step-num">3</div><div class="step-body"><div class="step-title">معالجة الصورة</div><div class="step-text">تحويل الصورة لتدرّج رمادي، قصّ منطقة الاهتمام حول القرص البصري، تحسين التباين، وتوحيد المقاس قبل ما الصورة تدخل على التحليل. الهدف إن اختلاف الإضاءة أو نوع الموبايل ما يغيّرش النتيجة.</div></div></div>
-<div class="step"><div class="step-num">4</div><div class="step-body"><div class="step-title">التحليل ودمج البيانات</div><div class="step-text">الصورة بتتحوّل لمؤشرات، وبتتدمج مع التاريخ الإكلينيكي، عشان النتيجة النهائية تبقى ثلاث فئات: احتمالية حالة سليمة، احتمالية جلوكوما، واحتمالية أمراض شبكية أخرى محتاجة تقييم.</div></div></div>
-<div class="step"><div class="step-num">5</div><div class="step-body"><div class="step-title">خريطة التفسير (XAI)</div><div class="step-text">بنستخدم خريطة اهتمام من نوع Grad-CAM بتوضّح المناطق اللي ركّز عليها النموذج في الصورة. لو الخريطة مركّزة على القرص البصري، القرار منطقي. لو مركّزة على حافة الصورة أو انعكاس إضاءة، دي إشارة إن الصورة محتاجة إعادة تصوير.</div></div></div>
-<div class="step"><div class="step-num">6</div><div class="step-body"><div class="step-title">التقرير والمتابعة الزمنية</div><div class="step-text">النتيجة بتظهر مع التفسير، ولو فيه فحص قديم لنفس المريض بيتم مقارنة الصورتين لحساب اتجاه التغيّر، لأن السؤال الحقيقي في الجلوكوما مش «فيه ضرر ولا لأ» بس، لكن «هل في تدهور مستمر؟».</div></div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>ليه القرارات دي؟</h2><div class='muted' style='margin-bottom: 18px;'>كل اختيار في التصميم له سبب، ومش كل الحلول التقنية مناسبة للسياق اللي المنصة بتستهدفه.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-2">
-<div class="tile"><div class="ico">📱</div><h3>ليه عدسة على موبايل؟</h3><div class="muted">أجهزة تصوير قاع العين المتخصصة غالية ومحتاجة تدريب وصيانة، وعددها محدود في الوحدات الصحية الأولية. الموبايل موجود في كل مكان، والعدسة بتخفّض تكلفة الفحص بشكل كبير. التحدي الحقيقي هو جودة الصورة وتوحيدها، وده جزء من خطة التحقق.</div></div>
-<div class="tile"><div class="ico">🧠</div><h3>ليه التفسير مهم؟</h3><div class="muted">رقم من غير تفسير مش مفيد لطبيب. الطبيب محتاج يعرف النموذج بصّ على إيه عشان يثق فيه أو يرفض نتيجته. الخريطة الحرارية بتخلي القرار قابل للمراجعة، وبتكشف حالات الصور اللي النموذج بيتوه فيها.</div></div>
-<div class="tile"><div class="ico">🧾</div><h3>ليه التاريخ الإكلينيكي؟</h3><div class="muted">الصورة لوحدها بتقول شكل القرص البصري، لكن السكري وضغط الدم والتاريخ العائلي بيغيّروا احتمالات الإصابة بشكل كبير. دمج الاتنين بيعطي صورة أقرب للواقع من أي منهما لوحده.</div></div>
-<div class="tile"><div class="ico">📈</div><h3>ليه المتابعة الزمنية؟</h3><div class="muted">الجلوكوما مرض بيتطور ببطء، والفرق بين فحصين متتاليين أدق من قراءة كل فحص لوحده. المقارنة هي اللي بتوضّح هل الحالة مستقرة ولا محتاجة تدخل أسرع.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>إيه معنى المؤشرات التلاتة؟</h2><div class='muted' style='margin-bottom: 18px;'>كل مؤشر بيوجّه لخطوة مختلفة، ومجموعهم هو اللي بيحدد القرار.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-3">
-<div class="tile"><div class="ico">🟢</div><h3>احتمالية الحالة السليمة</h3><div class="muted">المؤشرات في النطاق المطمئن. ده مش بديل عن الفحص الدوري، لكنه معناه إنه مفيش داعي لتدخل عاجل.</div></div>
-<div class="tile"><div class="ico">🔴</div><h3>احتمالية الجلوكوما</h3><div class="muted">وجود مؤشرات تستدعي تقييم متخصص: تغيّر في شكل القرص البصري، أو تاريخ إكلينيكي مرتفع الخطورة.</div></div>
-<div class="tile"><div class="ico">🟡</div><h3>احتمالية أمراض شبكية أخرى</h3><div class="muted">مؤشرات مش خاصة بالجلوكوما، زي التغيّرات الوعائية المصاحبة للسكري، ومحتاجة فحص قاع عين كامل.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>الحدود الحالية (بصراحة)</h2><div class='muted' style='margin-bottom: 18px;'>الشفافية جزء من التصميم، ومش كل حاجة في المنصة جاهزة للاستخدام السريري.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-2">
-<div class="tile"><div class="ico">⚠️</div><h3>مش جهاز طبي معتمد</h3><div class="muted">المنصة نموذج أولي بحثي (Proof of Concept). النتائج المعروضة توضيحية، والنسخة الحالية بتحسب مؤشراتها من خصائص الصورة والبيانات الإكلينيكية، ولسه مش نموذج مدرَّب ومتحقَّق على مجموعة بيانات سريرية معتمدة.</div></div>
-<div class="tile"><div class="ico">📷</div><h3>جودة الصورة هي الحد</h3><div class="muted">إضاءة غير مناسبة، انعكاس، أو عدم وضوح للقرص البصري بيقلل دقة أي تحليل. التصوير المعياري وتدريب المستخدم جزء أساسي من أي استخدام ميداني.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="disc"><div>⚠️ <b>تنبيه:</b> مفيش في المنصة أي ادعاء بدقة تشخيصية أو جاهزية للنشر السريري. أي استخدام حقيقي لازم يبقى تحت إشراف طبي وبعد التحقق العلمي وموافقات الأخلاقيات.</div></div>
-""", unsafe_allow_html=True)
-
-    wc1, wc2 = st.columns(2)
-    with wc1:
-        if st.button("🧪 شوف خريطة الطريق البحثية", use_container_width=True, type="primary", key="how_go_research"):
-            st.session_state.page = 'research'
-    with wc2:
-        if st.button("📝 ابدأ بتسجيل مريض", use_container_width=True, key="how_go_intake"):
-            st.session_state.page = 'intake'
-
-# -------------------------------------------------------------
-# الصفحة الأولى: إدخال البيانات الإكلينيكية
-# -------------------------------------------------------------
-elif st.session_state.page == 'intake':
-    st.markdown("""
-<div class="med-card">
-    <h2 style="margin-top:0; color: #1e3a8a;">📝 التسجيل الإكلينيكي للمريض | Patient Clinical Intake</h2>
-    <p style="color: #475569;">يُرجى استيفاء كافة بيانات المريض بدقة لضمان تفعيل محرك الفحص الذكي وربط التاريخ المرضي بالتحليل التفسيري (XAI).</p>
-</div>
-""", unsafe_allow_html=True)
-
+if st.session_state.page == "intake":
+    st.header("التسجيل الإكلينيكي للمريض")
     with st.form("patient_intake_form"):
         col1, col2 = st.columns(2)
         with col1:
-            p_name = st.text_input("اسم المريض الثلاثي / كود الملف الطبي  (Patient Name / Medical ID)")
-            p_age = st.number_input("العمر (Age)", min_value=1, max_value=120, value=45)
+            p_name = st.text_input("اسم المريض / كود الملف *")
+            p_age = st.number_input("العمر *", min_value=1, max_value=120, value=45)
         with col2:
-            p_gender = st.selectbox("الجنس (Gender)", ["ذكر (Male)", "أنثى (Female)"])
-            p_phone = st.text_input("رقم الهاتف للتواصل الطارئ (Phone Number)")
+            p_gender = st.selectbox("الجنس", ["ذكر", "أنثى"])
+            p_phone = st.text_input("رقم للتواصل / ملاحظات")
 
-        st.markdown("<h3 style='color: #1e3a8a; margin-top: 22px;'>🧬 التاريخ المرضي وعوامل الخطورة (Clinical History & Risk Profile):</h3>", unsafe_allow_html=True)
-        c_diag1, c_diag2, c_diag3 = st.columns(3)
-        with c_diag1:
-            has_diabetes = st.checkbox("مرض السكري (Diabetes Mellitus)")
-        with c_diag2:
+        st.markdown("### التاريخ المرضي وعوامل الخطورة")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            has_diabetes = st.checkbox("مرض السكري (Diabetes)")
+        with c2:
             has_hypertension = st.checkbox("ارتفاع ضغط الدم (Hypertension)")
-        with c_diag3:
-            has_family = st.checkbox("تاريخ عائلي للجلوكوما (Family History)")
+        with c3:
+            has_family = st.checkbox("تاريخ عائلي للإصابة بالجلوكوما")
 
-        eye_notes = st.text_area("الأدوية الحالية والملاحظات الطبية (مثل: إنسولين، قطرات ضغط العين..)\nClinical notes / Current Medications:")
+        eye_notes = st.text_area("الأدوية الحالية أو ملاحظات إكلينيكية (مثل: إنسولين، قطرات ضغط العين)")
 
-        submitted = st.form_submit_button("حفظ الاعتماد والانتقال للفحص ➡️ Save & Proceed to Screening")
-        if submitted:
+        if st.form_submit_button("حفظ والانتقال للفحص"):
             if not p_name.strip():
-                st.error("❌ عذراً، يجب تسجيل اسم المريض أو كود الملف الطبي أولاً!")
+                st.error("يرجى إدخال اسم المريض أو كود الملف أولاً.")
             else:
-                st.session_state['patient_name'] = p_name
-                st.session_state['has_diabetes'] = has_diabetes
-                st.session_state['eye_notes'] = eye_notes
-                st.session_state['intake_complete'] = True
-                st.success("✅ تم حفظ الملف الإكلينيكي بنجاح! جاري توجيهك لصفحة الفحص الذكي...")
-                time.sleep(1)
-                st.session_state.page = 'screening'
+                st.session_state["patient_name"] = p_name.strip()
+                st.session_state["has_diabetes"] = has_diabetes
+                st.session_state["has_hypertension"] = has_hypertension
+                st.session_state["has_family"] = has_family
+                st.session_state["eye_notes"] = eye_notes.strip()
+                st.session_state["intake_complete"] = True
+                st.success("تم حفظ البيانات بنجاح.")
+                time.sleep(0.5)
+                st.session_state.page = "screening"
                 st.rerun()
 
-# -------------------------------------------------------------
-# الصفحة الثانية: الفحص اللحظي لقاع العين
-# -------------------------------------------------------------
-elif st.session_state.page == 'screening':
-    st.markdown("<h2 style='color: #1e3a8a;'>🔍 الفحص اللحظي لقاع العين والتحليل التفسيري (XAI Screening)</h2>", unsafe_allow_html=True)
+elif st.session_state.page == "screening":
+    st.header("الفحص اللحظي لقاع العين والتحليل التفسيري (Grad-CAM)")
 
-    if not st.session_state.get('intake_complete', False):
-        st.warning("⚠️ تنبيه أمني: يجب إدخال بيانات المريض أولاً في صفحة التسجيل الإكلينيكي!")
-        if st.button("الانتقال لصفحة التسجيل ⬅️ Go to Intake"):
-            st.session_state.page = 'intake'
+    if not st.session_state.get("intake_complete", False):
+        st.warning("يرجى إدخال بيانات المريض أولاً في صفحة التسجيل.")
+        if st.button("الانتقال لصفحة التسجيل"):
+            st.session_state.page = "intake"
             st.rerun()
     else:
-        patient_name = st.session_state.get('patient_name', 'غير محدد')
-        has_dia = st.session_state.get('has_diabetes', False)
-        notes = st.session_state.get('eye_notes', '')
-        
-        is_diabetic_profile = has_dia or ('انسولين' in notes.lower()) or ('سكري' in notes.lower())
+        p_name = st.session_state.get("patient_name", "غير محدد")
+        has_dia = st.session_state.get("has_diabetes", False)
+        has_hyp = st.session_state.get("has_hypertension", False)
+        has_fam = st.session_state.get("has_family", False)
+        notes = st.session_state.get("eye_notes", "")
 
-        st.markdown(f"""
-<div class="med-card" style="padding: 18px 25px;">
-    <span>👤 <b>المريض:</b> {patient_name}</span> &nbsp;|&nbsp; 
-    <span>🩺 <b>حالة السكري والأدوية:</b> {'مُصاب (إنسولين / أدوية سكر)' if is_diabetic_profile else 'غير مُسجل'}</span>
-</div>
-""", unsafe_allow_html=True)
-        
-        uploaded_file = st.file_uploader("اختر أو ارفع صورة قاع العين المعتمدة (Fundus Image)...", type=["jpg", "jpeg", "png"])
+        risk_factors = []
+        if has_dia or "سكري" in notes.lower() or "إنسولين" in notes.lower() or "انسولين" in notes.lower():
+            risk_factors.append("السكري / أدوية السكري")
+        if has_hyp:
+            risk_factors.append("ارتفاع ضغط الدم")
+        if has_fam:
+            risk_factors.append("تاريخ عائلي للجلوكوما")
+
+        st.markdown(
+            f"**المريض:** {p_name} | **عوامل الخطورة المسجلة:** "
+            f"{'، '.join(risk_factors) if risk_factors else 'لا يوجد عوامل خطورة مسجلة'}"
+        )
+
+        use_auto_crop = st.checkbox("قص تلقائي لمنطقة قاع العين (استبعاد الكشاف والأطراف تلقائياً)", value=True)
+        uploaded_file = st.file_uploader("ارفع صورة قاع العين (Fundus Image)", type=["jpg", "jpeg", "png"])
 
         if uploaded_file is not None:
-            col_img1, col_img2 = st.columns(2)
-            with col_img1:
-                st.markdown("<div class='med-card'>", unsafe_allow_html=True)
-                st.subheader("📷 صورة قاع العين المُرفقة")
-                img = Image.open(uploaded_file)
-                st.image(img, use_container_width=True)
-                st.markdown("</div>", unsafe_allow_html=True)
-                
-            with col_img2:
-                st.markdown("<div class='med-card'>", unsafe_allow_html=True)
-                st.subheader("🔬 نتائج التحليل والنسب الذكية (AI Metrics)")
-                
-                with st.spinner("جاري دمج البيانات الإكلينيكية مع تحليل الخوارزمية..."):
-                    time.sleep(1)
-                    img_gray = img.convert("L").resize((128, 128))
-                    img_arr = np.array(img_gray)
-                    mean_v = np.float64(np.mean(img_arr))
-                    
-                    if mean_v > 90 and not is_diabetic_profile:
-                        p_normal = 88.5
-                        p_glaucoma = 8.2
-                        p_other = 3.3
-                    elif is_diabetic_profile:
-                        p_normal = 30.0
-                        p_glaucoma = 25.0
-                        p_other = 45.0
-                    else:
-                        p_normal = 82.0
-                        p_glaucoma = 12.5
-                        p_other = 5.5
+            raw_img = Image.open(uploaded_file).convert("RGB")
+            try:
+                with st.spinner("جاري القص التلقائي وتطبيق CLAHE وتشغيل ResNet18 وتوليد Grad-CAM..."):
+                    out = run_real_inference(raw_img, threshold=THRESHOLD, use_auto_crop=use_auto_crop)
 
-                st.metric(label="🟢 احتمالية الحالة السليمة (Normal Probability)", value=f"{p_normal:.1f}%")
-                st.metric(label="🔴 احتمالية الإصابة بالجلوكوما (Glaucoma Risk)", value=f"{p_glaucoma:.1f}%")
-                st.metric(label="🟡 احتمالية أمراض شبكية أخرى (Retinal Risk)", value=f"{p_other:.1f}%")
+                col_a, col_b, col_c = st.columns(3)
+                with col_a:
+                    st.subheader("منطقة قاع العين المقصوصة")
+                    st.image(out["cropped_img"], use_container_width=True)
+                with col_b:
+                    st.subheader("الصورة بعد تحسين الإضاءة (CLAHE)")
+                    st.image(out["clahe_img"], use_container_width=True)
+                with col_c:
+                    st.subheader("خريطة التركيز البصري (Grad-CAM)")
+                    st.image(out["overlay_img"], use_container_width=True)
 
-                if is_diabetic_profile:
-                    st.info("💡 **تحليل متكامل (XAI Integration):** تم ربط تاريخ السكري بالتحليل لرفع حساسيه رصد التغيرات الوعائية.")
+                st.markdown("---")
+                m1, m2, m3 = st.columns(3)
+                m1.metric("احتمالية جلوكوما (Glaucoma)", f"{out['glaucoma_pct']:.1f}%")
+                m2.metric("احتمالية سليم (Normal)", f"{out['normal_pct']:.1f}%")
+                m3.metric("احتمالية عدم حسم / مراجعة أو أسباب أخرى", f"{out['other_pct']:.1f}%")
 
-                if p_glaucoma < 20 and p_other < 40:
-                    st.success("✨ **نتيجة اطمئنان:** المؤشرات الإكلينيكية ضمن الحدود السليمة.")
-                st.markdown("</div>", unsafe_allow_html=True)
-                
-            st.caption("⚠️ نتيجة توضيحية من نسخة تجريبية (Prototype) — ليست تشخيصًا طبيًا ولا تُغني عن فحص طبيب العيون.")
+                st.caption(
+                    f"العتبة المعتمدة من Validation: {THRESHOLD:.2f} | "
+                    f"احتمال الموديل الخام قبل التوزيع: {out['prob']:.4f}"
+                )
 
-            st.markdown("<div class='med-card'>", unsafe_allow_html=True)
-            st.markdown("<h3>🧠 خريطة التفسير الحرارية (Grad-CAM & XAI Heatmap):</h3>", unsafe_allow_html=True)
-            st.info("توضح الخريطة الحرارية مناطق تركيز النموذج العصبي على القرص البصري (Optic Disc).")
-            heatmap_sim = Image.fromarray(np.uint8(img_arr * 0.9))
-            st.image(heatmap_sim, caption="Grad-CAM Attention Map Overlay", use_container_width=True)
-            st.markdown("</div>", unsafe_allow_html=True)
+                if out["pred_label"] == 1:
+                    st.error(
+                        "تنبيه فحص مبدئي: نتيجة الموديل تتجاوز العتبة المعتمدة (0.42) وتشير لاشتباه جلوكوما. "
+                        "يُنصح بمراجعة طبيب عيون مختص."
+                    )
+                elif out["other_pct"] >= 25.0:
+                    st.warning(
+                        "نتيجة غير حاسمة / تحتاج مراجعة: النسبتان متقاربتان نسبياً، مما يرفع مؤشر المراجعة "
+                        "أو احتمالية وجود تغيرات أو أسباب بصرية أخرى تستدعي فحصاً متخصصاً."
+                    )
+                else:
+                    st.success(
+                        "نتيجة فحص مبدئي: المؤشر يميل بوضوح نحو الحالة السليمة مع ضرورة المتابعة الدورية."
+                    )
 
-# -------------------------------------------------------------
-# الصفحة الثالثة: المتابعة الزمنية (Longitudinal Tracking)
-# -------------------------------------------------------------
-elif st.session_state.page == 'temporal':
-    st.markdown("<h2 style='color: #1e3a8a;'>📈 لوحة المتابعة الزمنية لتطور العصب البصري (Longitudinal Tracking)</h2>", unsafe_allow_html=True)
+                if risk_factors:
+                    st.info(
+                        "ملاحظة من الملف الإكلينيكي: تم تسجيل ("
+                        + "، ".join(risk_factors)
+                        + "). يُنصح بأخذ هذه العوامل في الاعتبار عند المتابعة الطبية."
+                    )
 
+            except FileNotFoundError:
+                st.error(
+                    f"لم يتم العثور على ملف الأوزان: `{WEIGHTS_PATH}`. "
+                    "ارفعي `best_glaucoma_clahe_finetuned.pth` بجانب `app.py`."
+                )
+
+elif st.session_state.page == "temporal":
+    st.header("المتابعة الزمنية (مقارنة صورتين)")
     col_old, col_new = st.columns(2)
     with col_old:
-        st.markdown("<div class='med-card'>", unsafe_allow_html=True)
-        st.markdown("<h3>📁 الفحص الأرشيفي القديم (Baseline)</h3>", unsafe_allow_html=True)
-        old_file = st.file_uploader("اختر صورة الفحص القديم", type=["jpg", "png", "jpeg"], key="old_img")
+        old_file = st.file_uploader("صورة فحص سابقة", type=["jpg", "jpeg", "png"], key="temp_old")
         if old_file:
-            st.image(Image.open(old_file), caption="Baseline Fundus Image", use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
-
+            st.image(apply_clahe_rgb(auto_crop_fundus_region(Image.open(old_file))), caption="الفحص السابق (مقصوص + CLAHE)", use_container_width=True)
     with col_new:
-        st.markdown("<div class='med-card'>", unsafe_allow_html=True)
-        st.markdown("<h3>📁 الفحص الحديث (Follow-up)</h3>", unsafe_allow_html=True)
-        new_file = st.file_uploader("اختر صورة الفحص الحديث", type=["jpg", "png", "jpeg"], key="new_img")
+        new_file = st.file_uploader("صورة فحص أحدث", type=["jpg", "jpeg", "png"], key="temp_new")
         if new_file:
-            st.image(Image.open(new_file), caption="Follow-up Fundus Image", use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
+            st.image(apply_clahe_rgb(auto_crop_fundus_region(Image.open(new_file))), caption="الفحص الأحدث (مقصوص + CLAHE)", use_container_width=True)
 
-    if old_file and new_file:
-        st.markdown("<div class='med-card'>", unsafe_allow_html=True)
-        st.subheader("📊 تحليل الفارق الزمني الإكلينيكي (Clinical Progression):")
-        with st.spinner("جاري حساب معدل التطور ومقارنة الصور..."):
-            time.sleep(1)
-            arr_o = np.array(Image.open(old_file).convert("L").resize((64, 64)))
-            arr_n = np.array(Image.open(new_file).convert("L").resize((64, 64)))
-            diff_val = float(np.mean(np.abs(arr_o.astype(float) - arr_n.astype(float))))
-            prog_rate = float(diff_val * 0.25)
-
-        st.metric(label="معدل التغير في تقعر العصب البصري (Cup-to-Disc Ratio Change)", value=f"{prog_rate:+.1f}%")
-        st.success("🤍 **استقرار الحالة (Stable):** لا يوجد تدهور ملحوظ في الألياف العصبية بين الفحصين.")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-# -------------------------------------------------------------
-# صفحة: المشروع والفريق (About)
-# -------------------------------------------------------------
-elif st.session_state.page == 'about':
-    st.markdown("<h2 style='margin-bottom: 6px;'>🎯 المشروع والفريق</h2><div class='muted' style='margin-bottom: 18px;'>مين إحنا، وليه بدأنا، وإيه المبادئ اللي بنشتغل بيها.</div>", unsafe_allow_html=True)
-
+elif st.session_state.page == "awareness":
     st.markdown("""
-<div class="tile">
-<div class="ico">🌱</div>
-<h3>القصة: من سؤال بسيط لمشروع</h3>
-<div class="muted">بدأت الفكرة من ملاحظة بسيطة: في كتير من الوحدات الصحية، المريض بيوصل لطبيب العيون بعد ما يكون فقد جزء من مجال رؤيته، لأن الفحص المبكر محتاج أجهزة ومتخصصين مش متوفرين في كل مكان. السؤال كان: هل ممكن نقرّب الفحص من المريض بدل ما نستنى هو يوصله؟</div>
-<div class="muted" style="margin-top: 12px;">الإجابة كانت منصة بتستخدم حاجة موجودة في كل بيت تقريبًا (كاميرا الموبايل) مع عدسة بسيطة، وتحليل بيشرح نفسه بدل ما يطلع رقم من غير تفسير. المشروع بدأ كمبادرة طلابية، وبيتوسّع حاليًا بمساهمات في البحث والتصميم والتطوير.</div>
-</div>
-""", unsafe_allow_html=True)
+        <div class="med-card">
+            <h2 style="color: #1e3a8a; margin-top:0;">💌 رسالة أمل ونبض إنساني | Medical Awareness & Heart</h2>
+            <p style="font-size: 19px !important; color: #1d4ed8; font-weight: 700 !important; line-height: 1.8; margin-bottom: 20px;">
+                "النور هو أغلى ما يمتلكه الإنسان لرؤية أحبابه وجمال هذا العالم.. والجلوكوما تُعرف بـ (اللص الصامت للبصر) لأنها تسرق النور تدريجياً وبدون ألم."
+            </p>
+            <p style="font-size: 17px !important; color: #1e3a8a; line-height: 1.8;">
+                لأننا نؤمن أن كل عين تستحق أن تستمر في رؤية النور، ولأن الكشف المبكر يحمي أكثر من <b>90%</b> من المرضى من فقدان البصر الدائم (وفقًا لتقديرات منظمة الصحة العالمية)، وُلدت منصة <b>OrosVision AI</b>.. لكي نكون درعًا وقائيًا يحمي العيون قبل أن يمتد إليها الظلام.
+            </p>
+            <div style="margin-top: 25px; padding: 20px; background: rgba(239, 246, 255, 0.95); border-radius: 18px; border-right: 5px solid #1d4ed8;">
+                <p style="margin: 0 0 10px 0; color: #1d4ed8; font-weight: 700; line-height: 1.8;">
+                    الضوء ينسل بلا صخب، واليقظة المبكرة تقيم السد بوجه العتمة. هذا الموقع عين ساهرة ترصد الخلل قبل أن يطال البصر 🔆.
+                </p>
+                <p style="margin: 0; color: #1d4ed8; font-weight: 700; line-height: 1.8;">
+                    Light fades without a sound, and only early vigilance stands against the dark. This platform is a watchful eye, intercepting the unseen before it claims your sight 🔆.
+                </p>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
 
-    st.markdown("""
-<div class="grid grid-2">
-<div class="tile"><div class="ico">🎯</div><h3>الرسالة</h3><div class="muted">إن الكشف المبكر عن الجلوكوما يبقى خطوة متاحة في الرعاية الأولية والحملات الميدانية، مش خدمة متخصصة محتاجة سفر وانتظار.</div></div>
-<div class="tile"><div class="ico">🔭</div><h3>الرؤية</h3><div class="muted">أداة فرز أولي شفافة، بيستخدمها الفريق الطبي بثقة لأنه فاهم على إيه بتبني قرارها، ومتابعة زمنية بتحوّل كل فحص لحلقة في سلسلة مش لقطة منفصلة.</div></div>
-</div>
-""", unsafe_allow_html=True)
+# =====================================================================
+# [إضافة] توجيه صفحات الموقع التعريفية + الفوتر
+# كتلة مستقلة تمامًا عن سلسلة if/elif الأصلية، ولا تتقاطع معها لأن
+# مفاتيح الصفحات مختلفة.
+# =====================================================================
+if st.session_state.page == "home":
+    ov_page_home()
+elif st.session_state.page == "glaucoma":
+    ov_page_glaucoma()
+elif st.session_state.page == "how":
+    ov_page_how()
+elif st.session_state.page == "project":
+    ov_page_project()
+elif st.session_state.page == "research":
+    ov_page_research()
+elif st.session_state.page == "faq":
+    ov_page_faq()
 
-    st.markdown("<h2 style='margin-bottom: 6px;'>المبادئ اللي بنشتغل بيها</h2><div class='muted' style='margin-bottom: 18px;'>أربع قواعد بتحكم أي قرار تصميمي أو بحثي في المشروع.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-4">
-<div class="tile"><div class="ico">🔍</div><h3>الشفافية</h3><div class="muted">كل نتيجة بتيجي مع تفسير، وكل ادعاء لازم يكون مسنود بدليل. اللي لسه مش متحقَّق بنقول عنه إنه مش متحقَّق.</div></div>
-<div class="tile"><div class="ico">🔒</div><h3>الخصوصية</h3><div class="muted">صور قاع العين بيانات صحية حساسة. مفيش مشاركة أو استخدام لأي صورة خارج سياق الفحص والموافقة.</div></div>
-<div class="tile"><div class="ico">🩺</div><h3>الطبيب أولًا</h3><div class="muted">المنصة أداة مساعدة للفرز، والقرار النهائي دايمًا للطبيب. مفيش تشخيص آلي بيستغني عن الفحص الإكلينيكي.</div></div>
-<div class="tile"><div class="ico">🌍</div><h3>الوصول</h3><div class="muted">التصميم بيتحسّن على أساس التكلفة وسهولة الاستخدام في الأماكن اللي الأجهزة فيها قليلة، مش على أساس أحدث جهاز في معمل.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>فين إحنا دلوقتي؟</h2><div class='muted' style='margin-bottom: 18px;'>وضع صريح للمرحلة الحالية، بدون تهويل ولا تهوين.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-3">
-<div class="stat"><div class="stat-num">Prototype</div><div class="stat-lab">المرحلة الحالية: نموذج أولي وظيفي بيشتغل من غير أجهزة متخصصة</div><div class="stat-src">مش جهاز طبي معتمد</div></div>
-<div class="stat"><div class="stat-num">3 مراحل</div><div class="stat-lab">فحص ← تفسير ← متابعة زمنية، وكل مرحلة قابلة للتطوير لوحدها</div><div class="stat-src">مسار تصميمي واضح</div></div>
-<div class="stat"><div class="stat-num">التالي</div><div class="stat-lab">التحقق من جودة التصوير، وبناء مجموعة بيانات، وتدريب نموذج حقيقي</div><div class="stat-src">التفاصيل في صفحة الأبحاث</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>الفريق</h2><div class='muted' style='margin-bottom: 18px;'>المشروع بيجمع بين الطب والهندسة والتصميم، وكل دور مسؤول عن جزء من المسار.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-4">
-<div class="tile"><div class="ico">🔬</div><h3>البحث العلمي</h3><div class="muted">مراجعة الأدبيات، تحديد المعايير، وصياغة أسئلة البحث والتحقق.</div></div>
-<div class="tile"><div class="ico">🧠</div><h3>النموذج والبيانات</h3><div class="muted">بناء مسار التحليل، وتجهيز البيانات، وتقييم أداء النموذج وحدوده.</div></div>
-<div class="tile"><div class="ico">🎨</div><h3>التجربة والواجهة</h3><div class="muted">تصميم رحلة المستخدم، وتبسيط الشاشات، والتأكد إن النتيجة مفهومة لغير المتخصص.</div></div>
-<div class="tile"><div class="ico">🤝</div><h3>التواصل والشراكات</h3><div class="muted">التواصل مع المراكز الصحية والمهتمين بالتجربة الميدانية، وتنسيق العمل البحثي.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="tile" style="margin-top: 6px;"><div class="ico">📬</div><h3>للتواصل والشراكات</h3><div class="muted">بنرحب بأسئلة الباحثين، والمراكز الصحية المهتمة بتجربة المنصة، وأي حد عنده خبرة في تصوير قاع العين أو التحقق من النماذج الطبية. لو مهتم بالتعاون، التقييم والملاحظات بيساعدونا أكتر من أي حاجة.</div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="disc"><div>⚠️ OrosVision AI نموذج أولي بحثي، ومش جهاز طبي معتمد، ونتائجه مش تشخيص طبي.</div></div>
-""", unsafe_allow_html=True)
-
-    ac1, ac2 = st.columns(2)
-    with ac1:
-        if st.button("🧪 الأبحاث وخريطة الطريق", use_container_width=True, type="primary", key="about_go_research"):
-            st.session_state.page = 'research'
-    with ac2:
-        if st.button("❓ أسئلة شائعة", use_container_width=True, key="about_go_faq"):
-            st.session_state.page = 'faq'
-
-# -------------------------------------------------------------
-# صفحة: الأبحاث وخريطة الطريق (Research & Roadmap)
-# -------------------------------------------------------------
-elif st.session_state.page == 'research':
-    st.markdown("<h2 style='margin-bottom: 6px;'>🧪 الأبحاث وخريطة الطريق</h2><div class='muted' style='margin-bottom: 18px;'>إيه اللي اتعمل، وإيه اللي لسه محتاج تحقق، وإيه الخطوات الجاية بالترتيب.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="banner"><div>📌 الوضع الحالي: نموذج أولي وظيفي (Proof of Concept). المسار الكامل بيشتغل من أول تسجيل المريض لحد خريطة التفسير والمتابعة، لكن التحقق السريري لسه في بدايته.</div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>الأسئلة البحثية</h2><div class='muted' style='margin-bottom: 18px;'>الأسئلة اللي المشروع بيحاول يجيب عنها إجابة، واللي بتحدد شكل التجارب القادمة.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-2">
-<div class="tile"><div class="ico">❓</div><h3>هل صورة الموبايل كافية؟</h3><div class="muted">هل ممكن نحصل على صورة قاع عين بجودة قابلة للتحليل باستخدام كاميرا هاتف وعدسة بسيطة، وبشكل متكرر بين مستخدمين مختلفين؟</div></div>
-<div class="tile"><div class="ico">🧠</div><h3>هل النموذج بيلتفت للمكان الصح؟</h3><div class="muted">هل مناطق الاهتمام اللي بيظهرها النموذج مطابقة للمناطق اللي بيقيّمها طبيب العيون في القرص البصري؟</div></div>
-<div class="tile"><div class="ico">📊</div><h3>هل التاريخ الإكلينيكي بيفرق؟</h3><div class="muted">إيه مقدار التحسّن في دقة الفرز لما ندمج السكري والتاريخ العائلي مع الصورة، مقارنة بالصورة لوحدها؟</div></div>
-<div class="tile"><div class="ico">📈</div><h3>هل المتابعة الزمنية بتكشف التدهور؟</h3><div class="muted">هل فرق الصور بين فحصين متتاليين بيكشف اتجاه التغيّر قبل ما يظهر في اختبار المجال البصري؟</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>خريطة الطريق</h2><div class='muted' style='margin-bottom: 18px;'>مراحل متتابعة، وكل مرحلة ليها مخرج واضح وشرط للانتقال لللي بعدها.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="tile">
-<div class="tl">
-<div class="tl-item"><div class="tl-when">المرحلة 0 — جارية</div><div class="tl-what">الأساس التصميمي</div><div class="tl-desc">بناء المسار الكامل: التسجيل الإكلينيكي، رفع الصورة، المؤشرات، خريطة التفسير، والمتابعة الزمنية. المخرج: نموذج أولي قابل للتجربة والمراجعة.</div></div>
-<div class="tl-item"><div class="tl-when">المرحلة 1</div><div class="tl-what">التحقق من جودة التصوير</div><div class="tl-desc">تحديد بروتوكول تصوير معياري بالعدسة الخارجية، وقياس نسبة الصور القابلة للتحليل في ظروف مختلفة (إضاءة، مسافة، مهارة المستخدم).</div></div>
-<div class="tl-item"><div class="tl-when">المرحلة 2</div><div class="tl-what">بناء مجموعة بيانات مرجعية</div><div class="tl-desc">صور قاع عين مصنّفة بمعرفة أطباء عيون، مع موافقات مستنيرة، ومجموعة تحقق منفصلة عشان ما نختبرش على بيانات التدريب نفسها.</div></div>
-<div class="tl-item"><div class="tl-when">المرحلة 3</div><div class="tl-what">تدريب النموذج وتقييمه</div><div class="tl-desc">تدريب نموذج تصنيف، وقياس الحساسية والنوعية، وفحص التحيز بين الفئات العمرية ومصادر الصور، ومراجعة الخريطة الحرارية مع أطباء.</div></div>
-<div class="tl-item"><div class="tl-when">المرحلة 4</div><div class="tl-what">دراسة ميدانية</div><div class="tl-desc">تجربة في وحدة رعاية أولية أو حملة ميدانية، تحت موافقات أخلاقية وإشراف طبي، مع مقارنة النتائج بتقييم الطبيب كمرجع.</div></div>
-<div class="tl-item"><div class="tl-when">المرحلة 5</div><div class="tl-what">النشر والمراجعة</div><div class="tl-desc">كتابة النتائج ومراجعتها، ونشر المنهجية والحدود، وتحويل المخرجات لأداة قابلة للاستخدام بشكل مسؤول.</div></div>
-</div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>الخصوصية والأخلاقيات</h2><div class='muted' style='margin-bottom: 18px;'>صور قاع العين بيانات صحية حساسة، والتعامل معاها له قواعد واضحة.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="grid grid-3">
-<div class="tile"><div class="ico">📝</div><h3>موافقة مستنيرة</h3><div class="muted">أي استخدام لصور حقيقية في البحث أو التدريب لازم يكون بموافقة واضحة، وبتوضيح الغرض ومدة الاحتفاظ وإمكانية السحب.</div></div>
-<div class="tile"><div class="ico">🔐</div><h3>أقل قدر من البيانات</h3><div class="muted">نجمع بس اللي محتاجينه للتحليل. في النسخة التجريبية الحالية الصور بتتعالج داخل جلسة الاستخدام، ومش بتُحفظ بعد انتهاء الجلسة.</div></div>
-<div class="tile"><div class="ico">⚖️</div><h3>مراجعة أخلاقية</h3><div class="muted">أي تجربة ميدانية بتتطلب موافقة لجنة أخلاقيات قبل البدء، وإشراف طبي على تفسير النتائج.</div></div>
-</div>
-""", unsafe_allow_html=True)
-
-    st.markdown("<h2 style='margin-bottom: 6px;'>مراجع</h2><div class='muted' style='margin-bottom: 18px;'>المصادر اللي بنى عليها المحتوى العلمي في المنصة.</div>", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="ref"><div>Tham YC, Li X, Wong TY, Quigley HA, Aung T, Cheng CY. Global prevalence of glaucoma and projections of glaucoma burden through 2040: a systematic review and meta-analysis. <i>Ophthalmology</i>. 2014;121(11):2081-2090.</div></div>
-<div class="ref"><div>Quigley HA, Broman AT. The number of people with glaucoma worldwide in 2010 and 2020. <i>British Journal of Ophthalmology</i>. 2006;90(3):262-267.</div></div>
-<div class="ref"><div>Jonas JB, Aung T, Bourne RR, Bron AM, Ritch R, Panda-Jonas S. Glaucoma. <i>The Lancet</i>. 2017;390(10108):2183-2193.</div></div>
-<div class="ref"><div>Selvaraju RR, Cogswell M, Das A, Vedantam R, Parikh D, Batra D. Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization. <i>ICCV</i>. 2017.</div></div>
-<div class="ref"><div>World Health Organization. Blindness and vision impairment — fact sheet.</div></div>
-""", unsafe_allow_html=True)
-
-    st.markdown("""
-<div class="disc"><div>⚠️ الأرقام والادعاءات في المنصة محدودة بما هو منشور في المصادر فوق. مفيش أرقام دقة أو نتائج سريرية معلنة قبل إتمام مراحل التحقق.</div></div>
-""", unsafe_allow_html=True)
-
-    rc1, rc2 = st.columns(2)
-    with rc1:
-        if st.button("🎯 المشروع والفريق", use_container_width=True, type="primary", key="res_go_about"):
-            st.session_state.page = 'about'
-    with rc2:
-        if st.button("❓ أسئلة شائعة", use_container_width=True, key="res_go_faq"):
-            st.session_state.page = 'faq'
-
-# -------------------------------------------------------------
-# صفحة: الأسئلة الشائعة (FAQ)
-# -------------------------------------------------------------
-elif st.session_state.page == 'faq':
-    st.markdown("<h2 style='margin-bottom: 6px;'>❓ أسئلة شائعة</h2><div class='muted' style='margin-bottom: 18px;'>أكتر الأسئلة اللي بتتكرر عن المنصة، وإجاباتها بصراحة.</div>", unsafe_allow_html=True)
-
-    with st.expander("هل المنصة بديل عن طبيب العيون؟"):
-        st.markdown("لأ. المنصة أداة فرز أولي (Screening) مش تشخيص. هدفها إنها تنبّه إن في حالة محتاجة تقييم متخصص، وتقلل احتمال إن حد يوصل للطبيب متأخر. القرار النهائي والتشخيص دايمًا عند طبيب العيون بعد الفحص الإكلينيكي.")
-
-    with st.expander("إيه دقة النموذج؟ وفين أرقام الحساسية والنوعية؟"):
-        st.markdown("مفيش أرقام دقة معلنة لحد الآن، والسبب إن النسخة الحالية نموذج أولي بيستخدم مؤشرات محسوبة من خصائص الصورة والبيانات الإكلينيكية، مش نموذج مدرَّب ومتحقَّق على بيانات سريرية. أي رقم دقة بيتقال قبل التحقق على مجموعة بيانات مرجعية مش هيبقى رقم حقيقي. الأرقام بتتنشر بعد المراحل 2 و3 في خريطة الطريق.")
-
-    with st.expander("محتاج إيه عشان أستخدم المنصة؟"):
-        st.markdown("كاميرا هاتف، العدسة الخارجية، وإضاءة مناسبة. وبروتوكول تصوير ثابت (مسافة وزاوية معينة) عشان الصور تبقى قابلة للمقارنة. جودة الصورة هي أهم عامل في النتيجة.")
-
-    with st.expander("هل صور المرضى بتتخزن؟"):
-        st.markdown("في النسخة التجريبية الحالية الصورة بتتعالج داخل جلسة الاستخدام، ومش بتُحفظ بعد ما الجلسة تنتهي. أي استخدام مستقبلي بيحفظ بيانات لازم يكون بموافقة مستنيرة ووفق سياسة احتفاظ واضحة.")
-
-    with st.expander("مين اللي يقدر يستخدمها؟"):
-        st.markdown("الفريق الطبي في وحدات الرعاية الأولية، الفرق اللي بتنظّم حملات فحص ميدانية، والباحثين في مجال تصوير قاع العين. الاستخدام الحالي بحثي وتوضيحي، ومش استخدام سريري معتمد.")
-
-    with st.expander("ليه في خريطة حرارية؟ إيه فايدتها؟"):
-        st.markdown("عشان القرار يبقى قابل للمراجعة. الخريطة بتوضّح المناطق اللي ركّز عليها النموذج في الصورة. لو التركيز على القرص البصري، القرار منطقي. لو التركيز على حافة الصورة أو انعكاس إضاءة، دي إشارة إن الصورة محتاجة إعادة تصوير. ده جزء من مبدأ الذكاء الاصطناعي التفسيري (XAI).")
-
-    with st.expander("هل بتدعم أمراض عيون تانية غير الجلوكوما؟"):
-        st.markdown("المؤشر الثالث بيغطي احتمالية وجود أمراض شبكية أخرى محتاجة تقييم، وخصوصًا التغيّرات الوعائية المصاحبة للسكري، لكنه مؤشر عام مش تشخيص لأمراض محددة. التوسّع في فئات تانية مرتبط بتوفر بيانات مصنّفة لكل فئة.")
-
-    with st.expander("إزاي أقدر أشارك أو أتعاون؟"):
-        st.markdown("لو عندك خبرة في تصوير قاع العين، أو تقييم النماذج الطبية، أو مركز صحي مهتم بتجربة المنصة، التعاون والملاحظات بيساعدوا أكتر من أي حاجة. استخدم بيانات التواصل في صفحة المشروع والفريق.")
-
-    with st.expander("المنصة آمنة على عيني؟"):
-        st.markdown("المنصة بتعتمد على صورة أو مجموعة صور، مش على أي إجراء على العين نفسها. التصوير بالعدسة الخارجية إجراء غير تداخلي، لكنه محتاج إضاءة مناسبة وعدم ملامسة العين. أي ألم أو إزعاج أثناء التصوير يستدعي التوقف.")
-
-    st.markdown("""
-<div class="disc"><div>⚠️ إجابات الصفحة دي للتوضيح العام، ومش بديل عن استشارة طبية. لو عندك عرض أو شك في إصابتك، اكشف عند طبيب عيون.</div></div>
-""", unsafe_allow_html=True)
-
-# -------------------------------------------------------------
-# الصفحة الرابعة: التوعية الطبية (محدثة لتكون ملامسة للقلب)
-# -------------------------------------------------------------
-elif st.session_state.page == 'awareness':
-    st.markdown("""
-<div class="med-card">
-    <h2 style="color: #1e3a8a; margin-top:0;">💌رسالـةُ أملٍ ونبضٌ إنسانِي | Medical Awareness & Heart</h2>
-    <p style="font-size: 19px !important; color: #1e3a8a; font-weight: 700 !important; line-height: 1.8; margin-bottom: 20px;">
-        "النور هو أغلى ما يمتلكه الإنسان لرؤية أحبابه وجمال هذا العالم.. والجلوكوما تُعرف بـ (اللص الصامت للبصر) لأنها تسرق النور تدريجياً وبدون ألم."
-    </p>
-    <p style="font-size: 17px !important; color: #334155; line-height: 1.8;">
-        لأننا نؤمن أن كل عين تستحق أن تستمر في رؤية النور، ولأن الكشف المبكر يحمي أكثر من <b>90%</b> من المرضى من فقدان البصر الدائم (وفقًا لتقديرات منظمة الصحة العالمية)، وُلدت منصة <b>OrosVision AI</b>.. لكي نكون دِرعًا وقائيًـا يحمي العُيون قبل أن يمتد إليها الظلام . 
-    </p>
-    <div style="margin-top: 25px; padding: 20px; background: rgba(239, 246, 255, 0.9); border-radius: 18px; border-right: 5px solid #1e3a8a;">
-        <p style="margin: 0; color: #1e40af; font-weight: 700;">
-
-الضُّـوء ينسلُّ بلا صَخب، و اليقظـةُ المبكرَة تُقيم السدَّ بوجه العتمـة . هذا الموقع عينٌ ساهِـرة ترصد الخلل قبل أن يطَـال البصر🔆 .
-
-Light fades without a sound, and only early vigilance stands against the dark. This platform is a watchful eye, intercepting the unseen before it claims your sight🔆 .
-
-        </p>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-
-# ============================================================
-# الفوتر — بيظهر في كل الصفحات ما عدا شاشة الترحيب
-# ============================================================
-st.markdown("""
-<div class="foot">
-<div class="foot-grid">
-<div>
-<div class="foot-title">OrosVision AI · رؤية تسبق الظلام</div>
-<div class="foot-text">منصة فحص تجريبية للجلوكوما، بتستخدم كاميرا الهاتف مع عدسة خارجية، وذكاء اصطناعي تفسيري، ومتابعة زمنية لاتجاه التغيّر.</div>
-<div class="foot-text" style="margin-top: 14px;">⚠️ نموذج أولي بحثي (Prototype) — مش جهاز طبي معتمد. النتائج توضيحية ومش تشخيص، ومش بديل عن فحص طبيب العيون.</div>
-</div>
-<div>
-<div class="foot-col-t">أقسام المنصة</div>
-<div class="foot-item">الرئيسية · عن الجلوكوما · إزاي بيشتغل</div>
-<div class="foot-item">التسجيل الإكلينيكي · الفحص الذكي</div>
-<div class="foot-item">المتابعة الزمنية · المشروع والفريق</div>
-<div class="foot-item">الأبحاث وخريطة الطريق · أسئلة شائعة</div>
-<div class="foot-item">التوعية الطبية</div>
-</div>
-</div>
-<div class="foot-bottom">جميع الحقوق محفوظة · <span dir="ltr">© 2026 OrosVision AI</span> · <span dir="ltr">Translational Clinical Screening Platform</span></div>
-</div>
-""", unsafe_allow_html=True)
+ov_footer()
