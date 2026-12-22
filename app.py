@@ -23,13 +23,11 @@ THRESHOLD = 0.42
 WEIGHTS_PATH = "best_glaucoma_clahe_finetuned.pth"
 LOGO_PATH = "logo.png"
 
-
 def get_logo_base64(logo_path: str) -> str | None:
     if os.path.exists(logo_path):
         with open(logo_path, "rb") as f:
             return base64.b64encode(f.read()).decode("utf-8")
     return None
-
 
 LOGO_B64 = get_logo_base64(LOGO_PATH)
 
@@ -106,8 +104,6 @@ st.markdown("""
         }
     </style>
 """, unsafe_allow_html=True)
-
-
 
 # =====================================================================
 # [إضافة] طبقة التصميم: هوية داكنة سينمائية (مستوحاة من بوسترات الفيلم)
@@ -635,7 +631,6 @@ h1.med-blue-heading{
     .ov-tagline{ display:none; }
 }
 
-
 /* ---------- splash: the poster ---------- */
 .stApp:has(h1.med-blue-heading) [data-testid="stMainBlockContainer"]{
     background-image:
@@ -894,6 +889,74 @@ h3.med-blue-heading{ letter-spacing:0 !important; }
     .ov-wrap .ov-quote p{ font-size:19px !important; }
     [data-testid="stMetricValue"], [data-testid="stMetricValue"] div{ font-size:38px !important; }
 }
+/* =====================================================================
+   الفيلم التعريفي: مشغّل بشكل هاتف، في منتصف الصفحة
+   ===================================================================== */
+.ov-film-intro .ov-lead{ max-width: 780px !important; }
+.ov-film-intro .ov-h2{ margin-bottom: 12px !important; }
+
+.st-key-ov_film{
+    display: flex !important;
+    justify-content: center !important;
+    margin: 30px 0 0 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    border: none !important;
+}
+.st-key-ov_film [data-testid="stVideo"]{
+    width: 360px !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    aspect-ratio: auto !important;
+    border-radius: 26px !important;
+    overflow: hidden !important;
+    border: 1px solid rgba(198,220,238,.22) !important;
+    background: #030d15 !important;
+    box-shadow: 0 34px 80px rgba(0,0,0,.62),
+                0 0 0 1px rgba(0,0,0,.45),
+                0 0 110px rgba(79,179,224,.13) !important;
+}
+.st-key-ov_film [data-testid="stVideo"] video{
+    width: 100% !important;
+    height: auto !important;
+    display: block !important;
+    object-fit: contain !important;
+    border-radius: 25px !important;
+    background: #030d15 !important;
+}
+.ov-film-cap{
+    text-align: center !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    line-height: 1.9 !important;
+    color: #93a8b8 !important;
+    margin: 18px auto 0 auto !important;
+    max-width: 640px !important;
+}
+.ov-film-missing{
+    margin: 26px auto 0 auto !important;
+    max-width: 520px !important;
+    text-align: center !important;
+    font-size: 14px !important;
+    color: #c9a0a0 !important;
+    border: 1px dashed rgba(198,220,238,.28) !important;
+    border-radius: 12px !important;
+    padding: 18px 20px !important;
+}
+
+@media (max-width: 780px){
+    .st-key-ov_film{ margin-top: 22px !important; }
+    .st-key-ov_film [data-testid="stVideo"]{
+        width: 100% !important;
+        max-width: 100% !important;
+        border-radius: 18px !important;
+        box-shadow: 0 22px 54px rgba(0,0,0,.6),
+                    0 0 0 1px rgba(0,0,0,.45),
+                    0 0 70px rgba(79,179,224,.10) !important;
+    }
+    .st-key-ov_film [data-testid="stVideo"] video{ border-radius: 17px !important; }
+    .ov-film-cap{ font-size: 13.5px !important; }
+}
 </style>
 """, unsafe_allow_html=True)
 def render_centered_square_logo(size_px: int = 230):
@@ -909,7 +972,6 @@ def render_centered_square_logo(size_px: int = 230):
         """,
         unsafe_allow_html=True,
     )
-
 
 # -------------------------------------------------------------
 # تحميل الموديل الحقيقي + قص تلقائي + CLAHE + Grad-CAM
@@ -927,7 +989,6 @@ def load_glaucoma_model(weights_path: str):
     model.to(DEVICE)
     model.eval()
     return model
-
 
 class GradCAM:
     def __init__(self, model, target_layer):
@@ -960,7 +1021,6 @@ class GradCAM:
         if cam.max() > 0:
             cam = (cam - cam.min()) / (cam.max() - cam.min())
         return cam, prob
-
 
 def auto_crop_fundus_region(pil_img: Image.Image, pad_ratio: float = 0.12) -> Image.Image:
     """
@@ -1012,7 +1072,6 @@ def auto_crop_fundus_region(pil_img: Image.Image, pad_ratio: float = 0.12) -> Im
     y2 = min(h, y1 + side)
     return Image.fromarray(rgb[y1:y2, x1:x2])
 
-
 def apply_clahe_rgb(pil_img: Image.Image, clip_limit: float = 2.0, tile_grid_size=(8, 8)) -> Image.Image:
     rgb = np.array(pil_img.convert("RGB"))
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
@@ -1022,13 +1081,11 @@ def apply_clahe_rgb(pil_img: Image.Image, clip_limit: float = 2.0, tile_grid_siz
     merged = cv2.merge((cl, a_ch, b_ch))
     return Image.fromarray(cv2.cvtColor(merged, cv2.COLOR_LAB2RGB))
 
-
 _preprocess = transforms.Compose([
     transforms.Resize((224, 224)),
     transforms.ToTensor(),
     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
 ])
-
 
 def compute_three_way_breakdown(p_glaucoma: float):
     """
@@ -1052,7 +1109,6 @@ def compute_three_way_breakdown(p_glaucoma: float):
         "normal_pct": (normal_adj / total) * 100.0,
         "other_pct": (other_review / total) * 100.0,
     }
-
 
 def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD, use_auto_crop: bool = True):
     model = load_glaucoma_model(WEIGHTS_PATH)
@@ -1085,7 +1141,6 @@ def run_real_inference(pil_img: Image.Image, threshold: float = THRESHOLD, use_a
         "other_pct": breakdown["other_pct"],
     }
 
-
 # -------------------------------------------------------------
 
 # =====================================================================
@@ -1103,11 +1158,9 @@ OV_NAV_PAGES = [
     ("faq", "أسئلة شائعة"),
 ]
 
-
 def ov_go(page_key: str):
     st.session_state.page = page_key
     st.rerun()
-
 
 def ov_footer():
     st.markdown("""
@@ -1121,6 +1174,30 @@ def ov_footer():
 </div>
 """, unsafe_allow_html=True)
 
+def _ov_film_section():
+    st.markdown("""
+<div class="ov-wrap"><div class="ov-film-intro">
+<div class="ov-kicker">الفيلم التوعوي</div>
+<div class="ov-h2">الجلوكوما كما يعيشها المريض</div>
+<p class="ov-lead">يحكي الفيلم الجلوكوما من زاوية المريض، لا من زاوية الفحوصات: سارق صامت يأخذ البصر على مهل، بلا ألم ولا أعراض ظاهرة، ثم فحص كامل عند طبيب العيون يكشفه، وهو فحص لا يُوجع. والرسالة التي ينتهي إليها المقطع واحدة: لا تنتظر الأعراض، اطمئن مبكرًا.</p>
+</div></div>
+""", unsafe_allow_html=True)
+
+    _ov_dir = os.path.dirname(os.path.abspath(__file__))
+    _ov_mp4s = sorted([f for f in os.listdir(_ov_dir) if f.lower().endswith(".mp4")])
+    if "orosvision_story.mp4" in _ov_mp4s:
+        _ov_mp4s.remove("orosvision_story.mp4")
+        _ov_mp4s.insert(0, "orosvision_story.mp4")
+    _ov_film_path = os.path.join(_ov_dir, _ov_mp4s[0]) if _ov_mp4s else None
+    if _ov_film_path:
+        with st.container(key="ov_film"):
+            st.video(_ov_film_path)
+    else:
+        st.markdown("""<div class="ov-wrap"><div class="ov-film-missing">لم يتم العثور على أي ملف فيديو <span dir="ltr">.mp4</span> بجانب ملف التطبيق.</div></div>""", unsafe_allow_html=True)
+
+    st.markdown("""
+<div class="ov-wrap"><p class="ov-film-cap">الفيلم التوعوي · 32 ثانية · نسخة أولية للعرض والبحث، وليست أداة تشخيص.</p></div>
+""", unsafe_allow_html=True)
 
 def ov_page_home():
     st.markdown("""
@@ -1138,7 +1215,13 @@ def ov_page_home():
 <div class="ov-stat"><b><span dir="ltr">&gt; 50%</span></b><span>نسبة الحالات غير المشخّصة عالميًا، وتصل إلى 90% في بعض الدول محدودة الموارد</span><i>تقديرات صحية عالمية</i></div>
 <div class="ov-stat"><b>2 مليون</b><span>تقدير استرشادي لحالات الجلوكوما واعتلال العصب البصري في مصر</span><i>تقدير إقليمي استرشادي</i></div>
 </div>
+</div>
+""", unsafe_allow_html=True)
 
+    _ov_film_section()
+
+    st.markdown("""
+<div class="ov-wrap">
 <div class="ov-sec">
 <div class="ov-kicker">المشكلة</div>
 <div class="ov-h2">الجلوكوما تسرق البصر بصمت، والكشف يتأخر</div>
@@ -1190,7 +1273,6 @@ def ov_page_home():
     with _c2:
         if st.button("شوف خط المعالجة كامل", use_container_width=True, key="ov_home_cta_how"):
             ov_go("how")
-
 
 def ov_page_glaucoma():
     st.markdown("""
@@ -1266,7 +1348,6 @@ def ov_page_glaucoma():
 </div>
 """, unsafe_allow_html=True)
 
-
 def ov_page_how():
     st.markdown("""
 <div class="ov-wrap">
@@ -1321,7 +1402,6 @@ def ov_page_how():
 </div>
 </div>
 """, unsafe_allow_html=True)
-
 
 def ov_page_project():
     st.markdown("""
@@ -1392,7 +1472,6 @@ def ov_page_project():
 </div>
 """, unsafe_allow_html=True)
 
-
 def ov_page_research():
     st.markdown("""
 <div class="ov-wrap">
@@ -1452,7 +1531,6 @@ def ov_page_research():
 </div>
 </div>
 """, unsafe_allow_html=True)
-
 
 def ov_page_faq():
     st.markdown("""
